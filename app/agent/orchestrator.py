@@ -155,11 +155,12 @@ async def run_agent_stream(
                             yield _format_sse("delta", {"text": chunk})
                     break
 
-                # Record model's tool calls in the in-turn LLM message transcript.
+                # Record model's tool calls (preserving raw Gemini Content / thought_signature).
                 llm_messages.append(
                     {
                         "role": "assistant",
                         "text": turn.text,
+                        "raw_content": turn.raw_content,
                         "function_calls": [
                             {"name": fc.name, "args": fc.args}
                             for fc in turn.function_calls

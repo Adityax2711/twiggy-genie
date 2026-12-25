@@ -41,7 +41,7 @@ Required variables in `.env`:
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Access token lifetime (minutes) | `60` |
 | `ORDER_CONFIRMATION_EXPIRE_MINUTES` | MCP `preview_order` confirmation ID TTL (minutes) | `5` |
 | `GEMINI_API_KEY` | Google Gemini API key (keep secret in `.env`) | `<your-gemini-api-key>` |
-| `GEMINI_MODEL` | Configurable Gemini model name | `gemini-2.5-flash` |
+| `GEMINI_MODEL` | Configurable Gemini model name | `gemini-3.5-flash` |
 | `MCP_SERVER_URL` | Streamable HTTP URL for the MCP server | `http://127.0.0.1:8000/mcp` |
 | `MCP_REQUEST_TIMEOUT_SECONDS` | Timeout for MCP client calls (seconds) | `15.0` |
 | `AGENT_MAX_TOOL_ROUNDS` | Max sequential tool-calling rounds per turn | `8` |

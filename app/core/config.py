@@ -25,7 +25,7 @@ class Settings(BaseSettings):
 
     # Module 4: Gemini & MCP Client configuration
     GEMINI_API_KEY: str | None = None
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash"
     MCP_SERVER_URL: str = "http://127.0.0.1:8000/mcp"
     MCP_REQUEST_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0)
     AGENT_MAX_TOOL_ROUNDS: int = Field(default=8, ge=1, le=20)

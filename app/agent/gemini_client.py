@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -34,6 +35,7 @@ class LLMTurnResponse:
     text: str = ""
     function_calls: list[LLMFunctionCall] = field(default_factory=list)
     text_chunks: list[str] = field(default_factory=list)
+    raw_content: Any | None = None
 
 
 class LLMClient(Protocol):
@@ -51,6 +53,10 @@ class LLMClient(Protocol):
 def _build_genai_contents(messages: list[dict[str, Any]]) -> list[types.Content]:
     contents: list[types.Content] = []
     for msg in messages:
+        if msg.get("raw_content") is not None:
+            contents.append(msg["raw_content"])
+            continue
+
         role = msg.get("role", "user")
         if role == "assistant":
             gemini_role = "model"
@@ -132,45 +138,64 @@ class GeminiClient:
             temperature=0.2,
         )
 
-        text_chunks: list[str] = []
-        function_calls: list[LLMFunctionCall] = []
-
-        try:
-            stream = self._client.models.generate_content_stream(
-                model=self.model,
-                contents=contents,
-                config=config,
-            )
-            for chunk in stream:
-                if getattr(chunk, "text", None):
-                    text_chunks.append(chunk.text)
-                if getattr(chunk, "function_calls", None):
-                    for fc in chunk.function_calls:
-                        function_calls.append(
-                            LLMFunctionCall(
-                                name=fc.name,
-                                args=dict(fc.args) if fc.args else {},
-                            )
-                        )
-        except genai_errors.APIError as exc:
-            status_code = getattr(exc, "code", None)
-            if status_code == 429:
-                raise GeminiRateLimitError(
-                    "AI service is currently rate-limited. Please wait a moment and try again."
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            text_chunks = []
+            function_calls = []
+            raw_parts = []
+            try:
+                stream = self._client.models.generate_content_stream(
+                    model=self.model,
+                    contents=contents,
+                    config=config,
+                )
+                for chunk in stream:
+                    candidates = getattr(chunk, "candidates", None) or []
+                    for cand in candidates:
+                        cand_content = getattr(cand, "content", None)
+                        if cand_content is None:
+                            continue
+                        for part in getattr(cand_content, "parts", None) or []:
+                            raw_parts.append(part)
+                            if getattr(part, "text", None) and not getattr(
+                                part, "thought", False
+                            ):
+                                text_chunks.append(part.text)
+                            if getattr(part, "function_call", None):
+                                fc = part.function_call
+                                function_calls.append(
+                                    LLMFunctionCall(
+                                        name=fc.name,
+                                        args=dict(fc.args) if fc.args else {},
+                                    )
+                                )
+                break
+            except genai_errors.APIError as exc:
+                status_code = getattr(exc, "code", None)
+                if status_code in (500, 503) and attempt < max_attempts:
+                    time.sleep(float(attempt))
+                    continue
+                if status_code == 429:
+                    raise GeminiRateLimitError(
+                        "AI service is currently rate-limited. Please wait a moment and try again."
+                    ) from exc
+                raise GeminiAPIError(
+                    "AI service failed to generate a response. Please try again."
                 ) from exc
-            raise GeminiAPIError(
-                "AI service failed to generate a response. Please try again."
-            ) from exc
-        except Exception as exc:
-            raise GeminiAPIError(
-                "AI service is temporarily unavailable. Please try again."
-            ) from exc
+            except Exception as exc:
+                raise GeminiAPIError(
+                    "AI service is temporarily unavailable. Please try again."
+                ) from exc
 
         full_text = "".join(text_chunks).strip()
+        raw_content = (
+            types.Content(role="model", parts=raw_parts) if raw_parts else None
+        )
         return LLMTurnResponse(
             text=full_text,
             function_calls=function_calls,
             text_chunks=text_chunks,
+            raw_content=raw_content,
         )
 
     async def generate_turn(
