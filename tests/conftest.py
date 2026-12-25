@@ -22,6 +22,7 @@ os.environ.setdefault("JWT_ALGORITHM", "HS256")
 os.environ.setdefault("ACCESS_TOKEN_EXPIRE_MINUTES", "60")
 
 from app.core.config import get_settings  # noqa: E402
+from app.db.seed import seed_commerce_data  # noqa: E402
 from app.db.session import get_db  # noqa: E402
 from app.main import create_app  # noqa: E402
 
@@ -41,20 +42,30 @@ def test_engine():
 
 @pytest.fixture(scope="session")
 def test_session_factory(test_engine):
-    return sessionmaker(
+    factory = sessionmaker(
         bind=test_engine,
         autoflush=False,
         autocommit=False,
         expire_on_commit=False,
         class_=Session,
     )
+    with factory() as session:
+        seed_commerce_data(session)
+    return factory
 
 
 @pytest.fixture(autouse=True)
 def clean_database(test_engine) -> Generator[None, None, None]:
-    """Ensure every test starts with a clean isolated database state."""
+    """Reset user and transactional tables before each test while keeping seeded catalog."""
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE TABLE user_profiles, users RESTART IDENTITY CASCADE"))
+        conn.execute(
+            text(
+                "TRUNCATE TABLE "
+                "order_confirmations, order_status_history, order_items, orders, "
+                "cart_items, carts, user_profiles, users "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
     yield
 
 
@@ -70,7 +81,7 @@ def db_session(test_session_factory) -> Generator[Session, None, None]:
 @pytest.fixture()
 def client(test_session_factory) -> Generator[TestClient, None, None]:
     get_settings.cache_clear()
-    app = create_app()
+    app = create_app(mcp_session_factory=test_session_factory)
 
     def override_get_db() -> Generator[Session, None, None]:
         db = test_session_factory()

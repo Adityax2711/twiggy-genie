@@ -1,0 +1,108 @@
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.enums import OrderStatus
+
+
+class OrderPreviewRequest(BaseModel):
+    """Client-supplied pricing fields (if any) are intentionally ignored."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    promo_code: str | None = Field(default=None, max_length=64)
+    delivery_address: str | None = Field(default=None, max_length=1000)
+    delivery_latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    delivery_longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+
+
+class OrderCreateRequest(OrderPreviewRequest):
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class OrderLinePreview(BaseModel):
+    dish_id: str
+    dish_name: str
+    unit_price: int
+    quantity: int
+    line_total: int
+
+
+class OrderPreviewResponse(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    items: list[OrderLinePreview]
+    subtotal: int
+    delivery_fee: int
+    tax_amount: int
+    discount_amount: int
+    total_amount: int
+    estimated_delivery_minutes: int
+    promo_code_applied: str | None = None
+    delivery_city: str
+    delivery_address: str | None = None
+
+
+class OrderItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    dish_id: str
+    dish_name: str
+    unit_price: int
+    quantity: int
+    line_total: int
+
+
+class OrderStatusHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    from_status: OrderStatus | None
+    to_status: OrderStatus
+    note: str | None
+    changed_at: datetime
+
+
+class OrderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    restaurant_id: str
+    status: OrderStatus
+    subtotal: int
+    delivery_fee: int
+    tax_amount: int
+    discount_amount: int
+    total_amount: int
+    estimated_delivery_minutes: int
+    delivery_address: str | None
+    delivery_city: str
+    delivery_latitude: float | None
+    delivery_longitude: float | None
+    promo_code: str | None
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+    items: list[OrderItemResponse]
+    status_history: list[OrderStatusHistoryResponse]
+
+
+class OrderListResponse(BaseModel):
+    total: int
+    items: list[OrderResponse]
+
+
+class OrderStatusUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: OrderStatus
+    note: str | None = Field(default=None, max_length=500)
+
+
+class OrderCancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str | None = Field(default=None, max_length=500)

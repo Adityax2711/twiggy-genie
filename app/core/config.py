@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = Field(..., min_length=16)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60, gt=0)
+    ORDER_CONFIRMATION_EXPIRE_MINUTES: int = Field(default=5, gt=0)
 
 
 @lru_cache
