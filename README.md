@@ -9,6 +9,7 @@ AI-powered food ordering backend built with **FastAPI**, **PostgreSQL**, **SQLAl
 - **Module 1 — Auth, User Profiles & Eval Token**: Argon2id password hashing, JWT Bearer auth, `/api/auth/*`, `/api/profile`, `/api/eval/token`, `/health`.
 - **Module 2 — Twiggy Commerce API**: PostgreSQL schema & idempotent seed importer (`120` restaurants, `3,000` dishes from `twiggy dataset/twiggy_genie_v1/`), restaurant/menu search, user-isolated carts, server-side pricing & ETA preview, order placement, and order status lifecycle tracking.
 - **Module 3 — Twiggy MCP Server**: Official Python MCP SDK Streamable HTTP server mounted at `/mcp`, per-user JWT Bearer authentication, **8 commerce MCP tools**, and atomic single-use server-side order confirmation IDs (`order_confirmations`).
+- **Module 4 (Phase 4A) — AI Agent Backend**: Gemini-powered food-ordering agent (`google-genai`) that connects dynamically to `/mcp` over Streamable HTTP using the authenticated user's Bearer token, maintains persistent PostgreSQL conversations (`conversations`, `conversation_messages`), grounds responses in user profile preferences, enforces explicit order confirmation, and streams progress via SSE (`POST /api/chat/stream`).
 
 ---
 
@@ -39,6 +40,11 @@ Required variables in `.env`:
 | `JWT_ALGORITHM` | JWT signing algorithm | `HS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Access token lifetime (minutes) | `60` |
 | `ORDER_CONFIRMATION_EXPIRE_MINUTES` | MCP `preview_order` confirmation ID TTL (minutes) | `5` |
+| `GEMINI_API_KEY` | Google Gemini API key (keep secret in `.env`) | `<your-gemini-api-key>` |
+| `GEMINI_MODEL` | Configurable Gemini model name | `gemini-2.5-flash` |
+| `MCP_SERVER_URL` | Streamable HTTP URL for the MCP server | `http://127.0.0.1:8000/mcp` |
+| `MCP_REQUEST_TIMEOUT_SECONDS` | Timeout for MCP client calls (seconds) | `15.0` |
+| `AGENT_MAX_TOOL_ROUNDS` | Max sequential tool-calling rounds per turn | `8` |
 
 ### 3. Create PostgreSQL databases, migrate, and seed
 
@@ -118,4 +124,15 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:<password>@localhost:543
 .\.venv\Scripts\pytest.exe
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture, confirmation ID lifecycle, and example MCP tool requests/responses.
+---
+
+## AI Agent Streaming Chat API (Phase 4A)
+
+| Method & Path | Auth | Description |
+|---|---|---|
+| `POST /api/chat/stream` | Bearer JWT | Streams SSE events (`conversation`, `tools_discovered`, `tool_call`, `tool_result`, `delta`, `done`, `error`) while Gemini orchestrates live MCP tool calls |
+| `GET /api/chat/conversations` | Bearer JWT | Lists the authenticated user's saved conversations |
+| `GET /api/chat/conversations/{conversation_id}` | Bearer JWT | Retrieves a user-scoped conversation with full message history |
+| `DELETE /api/chat/conversations/{conversation_id}` | Bearer JWT | Deletes a user-scoped conversation |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture, confirmation ID lifecycle, agent workflow, and example MCP tool requests/responses.

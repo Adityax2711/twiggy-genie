@@ -199,3 +199,46 @@ Order placement through MCP uses an enforced two-phase confirmation protocol bac
 ### 8. `cancel_order`
 - **Inputs**: `{ "order_id": string (UUID), "reason"?: string }`
 - **Returns**: Updated order with `status: "cancelled"` and history entry, or a clean tool error if the order is no longer eligible (`preparing`, `out_for_delivery`, `delivered`, `cancelled`) or does not belong to the user.
+
+
+---
+
+## Module 4 (Phase 4A) — AI Agent Backend Architecture
+
+### Overview
+
+```text
+Client (Bearer JWT)
+   |
+   |  POST /api/chat/stream  (text/event-stream SSE)
+   v
+FastAPI Chat Router (app/api/routes/chat.py)
+   |
+   v
+Agent Orchestrator (app/agent/orchestrator.py)
+   |-- Loads UserProfile (city, diet, allergens, default_budget)
+   |-- Loads/Persists Conversation & Messages (PostgreSQL)
+   |-- Connects to /mcp via TwiggyMCPClient (Streamable HTTP + user Bearer token)
+   |      |-- Dynamically discovers all 8 MCP tools
+   |      |-- Converts MCP JSON Schemas -> Gemini FunctionDeclarations
+   |      |-- Executes tool calls through /mcp
+   |-- Calls GeminiClient (google-genai SDK, GEMINI_MODEL)
+   |-- Enforces programmatic confirmation guardrail (blocks same-turn place_order)
+   |-- Streams SSE events: conversation -> tools_discovered -> tool_call -> tool_result -> delta -> done
+```
+
+### Key Components
+
+- **Gemini Client** ([app/agent/gemini_client.py](app/agent/gemini_client.py)):
+  - Uses the official `google-genai` Python SDK (`genai.Client(api_key=...)`).
+  - Configured exclusively through `GEMINI_API_KEY` and `GEMINI_MODEL` environment variables.
+  - Handles 429 rate limits (`GeminiRateLimitError`), API failures (`GeminiAPIError`), and missing keys (`AgentConfigurationError`) without exposing secrets or stack traces.
+- **MCP Client** ([app/agent/mcp_client.py](app/agent/mcp_client.py)):
+  - Connects to `MCP_SERVER_URL` (`/mcp`) using `mcp.client.streamable_http.streamable_http_client` and `ClientSession`, forwarding the user's `Authorization: Bearer <token>` header.
+  - Dynamically discovers all registered MCP tools and converts their JSON Schemas (including `anyOf` nullable fields) into Gemini-compatible `FunctionDeclaration` schemas.
+- **Persistent Conversations** ([app/models/conversation.py](app/models/conversation.py), [app/services/conversation_service.py](app/services/conversation_service.py)):
+  - Stored in `conversations` and `conversation_messages` (migration `0004_conversations`).
+  - Strictly scoped to `Conversation.user_id == current_user.id` so users can never read, append to, or delete another user's conversation.
+- **Two-Layer Order Confirmation Safety**:
+  1. **Agent Orchestrator Guardrail**: Blocks `place_order` if `preview_order` was called in the same turn, requiring a separate user approval turn.
+  2. **MCP Server Enforcement**: Independently validates `confirmation_id` ownership, expiry, single-use (`FOR UPDATE`), unchanged cart snapshot/total, open restaurant, and dish availability.

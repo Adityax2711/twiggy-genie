@@ -1,4 +1,5 @@
 from app.models.cart import Cart, CartItem
+from app.models.conversation import Conversation, ConversationMessage
 from app.models.dish import Dish
 from app.models.enums import DietType, OrderStatus, VegType
 from app.models.order import Order, OrderItem, OrderStatusHistory
@@ -10,6 +11,8 @@ from app.models.user_profile import UserProfile
 __all__ = [
     "Cart",
     "CartItem",
+    "Conversation",
+    "ConversationMessage",
     "DietType",
     "Dish",
     "Order",

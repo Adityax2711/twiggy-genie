@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60, gt=0)
     ORDER_CONFIRMATION_EXPIRE_MINUTES: int = Field(default=5, gt=0)
 
+    # Module 4: Gemini & MCP Client configuration
+    GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    MCP_SERVER_URL: str = "http://127.0.0.1:8000/mcp"
+    MCP_REQUEST_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0)
+    AGENT_MAX_TOOL_ROUNDS: int = Field(default=8, ge=1, le=20)
+
 
 @lru_cache
 def get_settings() -> Settings:
