@@ -1,0 +1,88 @@
+:root {
+  /* Core Brand Palette */
+  --ivory: #fff9f0;
+  --ivory-deep: #f7efe2;
+  --white: #ffffff;
+  --sage: #789b76;
+  --sage-dark: #5f825d;
+  --sage-soft: #eef4ed;
+  --coral: #f28b72;
+  --coral-soft: #fef0ec;
+  --butter: #f5d878;
+  --butter-soft: #fef8e4;
+  --lavender: #c9b9e8;
+  --lavender-deep: #8b73bd;
+  --lavender-soft: #f3effb;
+  --olive: #344638;
+  --olive-muted: #5f7063;
+  --olive-subtle: #8b998e;
+
+  /* Surfaces & Borders */
+  --border: #ede3d4;
+  --border-strong: #dfd2be;
+  --shadow-sm: 0 2px 8px rgba(52, 70, 56, 0.05);
+  --shadow-md: 0 8px 24px rgba(52, 70, 56, 0.08);
+  --shadow-lg: 0 16px 40px rgba(52, 70, 56, 0.12);
+
+  /* Status */
+  --danger: #d9534f;
+  --danger-soft: #fdeeee;
+  --success: #4f8a5b;
+  --success-soft: #ebf6ee;
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+
+  /* Radii & Motion */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--ivory);
+  color: var(--olive);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  color: var(--olive);
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+p {
+  margin: 0;
+  line-height: 1.55;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
