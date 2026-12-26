@@ -61,7 +61,7 @@ def clean_database(test_engine) -> Generator[None, None, None]:
         conn.execute(
             text(
                 "TRUNCATE TABLE "
-                "conversation_messages, conversations, "
+                "otp_codes, conversation_messages, conversations, "
                 "order_confirmations, order_status_history, order_items, orders, "
                 "cart_items, carts, user_profiles, users "
                 "RESTART IDENTITY CASCADE"

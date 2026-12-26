@@ -53,7 +53,10 @@ class TwiggyJWTTokenVerifier(TokenVerifier):
                 subject=str(user.id),
                 scopes=["twiggy:user"],
                 expires_at=expires_at,
-                claims={"email": user.email},
+                claims={
+                    "email": user.email,
+                    "phone_number": user.phone_number,
+                },
             )
         finally:
             db.close()

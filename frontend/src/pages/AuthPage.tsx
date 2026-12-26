@@ -1,56 +1,113 @@
-import { useState, type FormEvent } from 'react'
-import { Sparkles, UtensilsCrossed } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Phone,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  UtensilsCrossed,
+} from 'lucide-react'
 import { api } from '../api/client'
-import type { DietType } from '../types/api'
-import { CITIES } from '../utils/cuisineVisuals'
+import {
+  getMsg91WidgetConfig,
+  retryMsg91Otp,
+  sendMsg91Otp,
+  verifyMsg91Otp,
+} from '../utils/msg91Widget'
 
 interface AuthPageProps {
-  onAuthenticated: (token: string) => void
+  onAuthenticated: (token: string, profileCompleted: boolean) => void
   notify: (msg: string, type?: 'success' | 'error') => void
 }
 
-const ALLERGEN_OPTIONS = ['peanut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish', 'tree_nut']
-
 export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [city, setCity] = useState('Bengaluru')
-  const [diet, setDiet] = useState<DietType>('veg')
-  const [budget, setBudget] = useState(500)
-  const [allergens, setAllergens] = useState<string[]>([])
+  const widgetConfig = getMsg91WidgetConfig()
+  const [step, setStep] = useState<'phone' | 'otp'>('phone')
+  const [phoneDigits, setPhoneDigits] = useState('')
+  const [normalizedPhone, setNormalizedPhone] = useState('')
+  const [otp, setOtp] = useState('')
+  const [cooldown, setCooldown] = useState(0)
+  const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
-  const toggleAllergen = (item: string) => {
-    setAllergens((prev) =>
-      prev.includes(item) ? prev.filter((a) => a !== item) : [...prev, item],
-    )
-  }
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev > 0 ? prev - 1 : 0))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [cooldown])
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSendOtp = async (e: FormEvent) => {
     e.preventDefault()
+    setErrorBanner(null)
+    const cleanDigits = phoneDigits.replace(/\D/g, '')
+    if (cleanDigits.length !== 10 || !/^[6-9]/.test(cleanDigits)) {
+      setErrorBanner('Enter a valid 10-digit Indian mobile number starting with 6–9.')
+      return
+    }
+
     setLoading(true)
     try {
-      if (mode === 'login') {
-        const res = await api.login(email, password)
-        notify('Welcome back to Twiggy Genie!')
-        onAuthenticated(res.access_token)
-      } else {
-        const res = await api.signup({
-          email,
-          password,
-          full_name: fullName || null,
-          city,
-          diet,
-          allergens,
-          default_budget: budget,
-        })
-        notify('Account created! Welcome to Twiggy Genie.')
-        onAuthenticated(res.access_token)
-      }
+      await sendMsg91Otp(cleanDigits)
+      setNormalizedPhone(`+91${cleanDigits}`)
+      setCooldown(30)
+      setOtp('')
+      setStep('otp')
+      notify('OTP sent via SMS to your mobile number!')
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Authentication failed', 'error')
+      const msg = err instanceof Error ? err.message : 'Failed to send OTP via MSG91'
+      setErrorBanner(msg)
+      notify(msg, 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleResendOtp = async () => {
+    if (cooldown > 0 || loading) return
+    setErrorBanner(null)
+    setLoading(true)
+    try {
+      await retryMsg91Otp()
+      setCooldown(30)
+      notify('OTP resent via SMS!')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to resend OTP'
+      setErrorBanner(msg)
+      notify(msg, 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleVerifyOtp = async (e: FormEvent) => {
+    e.preventDefault()
+    setErrorBanner(null)
+    const cleanOtp = otp.replace(/\D/g, '')
+    if (cleanOtp.length < 4 || cleanOtp.length > 6) {
+      setErrorBanner('Please enter the OTP code received via SMS.')
+      return
+    }
+
+    setLoading(true)
+    try {
+      // 1. Verify OTP with MSG91 Web SDK -> receive signed MSG91 access token
+      const msg91AccessToken = await verifyMsg91Otp(cleanOtp)
+      // 2. Verify MSG91 access token server-side & exchange for Twiggy JWT
+      const res = await api.verifyMsg91Widget(normalizedPhone, msg91AccessToken)
+      notify(
+        res.profile_completed
+          ? 'Welcome back to Twiggy Genie!'
+          : 'Phone verified! Complete your dietary profile to continue.',
+      )
+      onAuthenticated(res.access_token, res.profile_completed)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'OTP verification failed'
+      setErrorBanner(msg)
+      notify(msg, 'error')
     } finally {
       setLoading(false)
     }
@@ -58,15 +115,16 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
 
   const handleQuickDemo = async () => {
     setLoading(true)
+    setErrorBanner(null)
     try {
       const res = await api.quickDemoToken({
-        diet,
-        allergens,
-        city,
-        budget,
+        diet: 'veg',
+        allergens: ['peanut'],
+        city: 'Bengaluru',
+        budget: 500,
       })
-      notify(`Started fresh ${diet.toUpperCase()} demo session in ${city}!`)
-      onAuthenticated(res.token)
+      notify('Started fresh demo session in Bengaluru!')
+      onAuthenticated(res.token, true)
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Demo login failed', 'error')
     } finally {
@@ -82,159 +140,156 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
             <UtensilsCrossed size={21} />
           </div>
           <div>
-            <h1 style={{ fontSize: '1.35rem' }}>Twiggy Genie</h1>
+            <h1 style={{ fontSize: '1.38rem' }}>Twiggy Genie</h1>
             <p style={{ fontSize: '0.84rem', color: 'var(--olive-muted)' }}>
-              Fresh food discovery with your personal AI ordering assistant
+              {step === 'phone'
+                ? 'Sign in or register with your mobile number via MSG91 SMS'
+                : `Enter the OTP sent via SMS to ${normalizedPhone}`}
             </p>
           </div>
         </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 8,
-            padding: 4,
-            background: 'var(--ivory)',
-            borderRadius: 12,
-            border: '1px solid var(--border)',
-            marginBottom: 18,
-          }}
-        >
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === 'login' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ border: 'none' }}
-            onClick={() => setMode('login')}
+        {!widgetConfig.configured && (
+          <div
+            style={{
+              padding: '10px 13px',
+              borderRadius: 10,
+              background: 'var(--butter-soft)',
+              border: '1px solid var(--butter)',
+              color: '#7A5B0B',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              marginBottom: 14,
+              display: 'flex',
+              gap: 8,
+              alignItems: 'flex-start',
+            }}
           >
-            Sign In
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === 'signup' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ border: 'none' }}
-            onClick={() => setMode('signup')}
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>
+              MSG91 Widget not configured yet. Add <code>VITE_MSG91_WIDGET_ID</code> and{' '}
+              <code>VITE_MSG91_TOKEN_AUTH</code> to <code>frontend/.env</code> and restart Vite.
+            </span>
+          </div>
+        )}
+
+        {errorBanner && (
+          <div
+            role="alert"
+            style={{
+              padding: '10px 13px',
+              borderRadius: 10,
+              background: 'var(--danger-soft)',
+              border: '1px solid rgba(217, 83, 79, 0.3)',
+              color: 'var(--danger)',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              marginBottom: 14,
+            }}
           >
-            Create Account
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div>
-            <label className="field-label">Email</label>
-            <input
-              className="input"
-              type="email"
-              required
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+            {errorBanner}
           </div>
+        )}
 
-          <div>
-            <label className="field-label">Password</label>
-            <input
-              className="input"
-              type="password"
-              required
-              minLength={mode === 'signup' ? 8 : 1}
-              placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-
-          {mode === 'signup' && (
-            <>
-              <div>
-                <label className="field-label">Full Name</label>
+        {step === 'phone' ? (
+          <form onSubmit={handleSendOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div>
+              <label className="field-label">Indian Mobile Number</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '0 12px',
+                    borderRadius: 10,
+                    background: 'var(--ivory)',
+                    border: '1px solid var(--border-strong)',
+                    fontWeight: 700,
+                    fontSize: '0.92rem',
+                    color: 'var(--olive)',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Phone size={15} color="var(--sage-dark)" /> +91
+                </div>
                 <input
                   className="input"
-                  placeholder="Aarav Sharma"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  required
+                  placeholder="9876543210"
+                  value={phoneDigits}
+                  onChange={(e) => setPhoneDigits(e.target.value.replace(/\D/g, '').slice(0, 10))}
                 />
               </div>
+            </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label className="field-label">City</label>
-                  <select
-                    className="select"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                  >
-                    {CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="field-label">Dietary Preference</label>
-                  <select
-                    className="select"
-                    value={diet}
-                    onChange={(e) => setDiet(e.target.value as DietType)}
-                  >
-                    <option value="veg">Veg</option>
-                    <option value="jain">Jain</option>
-                    <option value="eggetarian">Eggetarian</option>
-                    <option value="nonveg">Non-Veg</option>
-                  </select>
-                </div>
-              </div>
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={loading || !widgetConfig.configured}
+            >
+              <ShieldCheck size={16} /> {loading ? 'Sending SMS OTP...' : 'Send OTP'}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div>
+              <label className="field-label">Enter SMS OTP</label>
+              <input
+                className="input"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                placeholder="• • • • • •"
+                style={{
+                  textAlign: 'center',
+                  fontSize: '1.35rem',
+                  letterSpacing: '0.35em',
+                  fontWeight: 700,
+                }}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              />
+            </div>
 
-              <div>
-                <label className="field-label">Default Budget (INR)</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={100}
-                  max={10000}
-                  value={budget}
-                  onChange={(e) => setBudget(Number(e.target.value) || 500)}
-                />
-              </div>
+            <button className="btn btn-primary" type="submit" disabled={loading || otp.length < 4}>
+              <CheckCircle2 size={16} /> {loading ? 'Verifying with MSG91...' : 'Verify & Continue'}
+            </button>
 
-              <div>
-                <label className="field-label">Allergens to Avoid</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {ALLERGEN_OPTIONS.map((a) => {
-                    const active = allergens.includes(a)
-                    return (
-                      <button
-                        key={a}
-                        type="button"
-                        className={`pill ${active ? 'pill-coral' : 'pill-sage'}`}
-                        style={{
-                          border: active
-                            ? '1px solid var(--coral)'
-                            : '1px solid var(--border)',
-                          background: active ? 'var(--coral-soft)' : 'var(--ivory)',
-                          color: active ? '#C2573E' : 'var(--olive-muted)',
-                        }}
-                        onClick={() => toggleAllergen(a)}
-                      >
-                        {a}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            </>
-          )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setStep('phone')
+                  setErrorBanner(null)
+                  setOtp('')
+                }}
+                disabled={loading}
+              >
+                <ArrowLeft size={14} /> Change number
+              </button>
 
-          <button className="btn btn-primary" type="submit" disabled={loading}>
-            {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
-          </button>
-        </form>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleResendOtp}
+                disabled={loading || cooldown > 0}
+              >
+                <RefreshCw size={13} />{' '}
+                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
+              </button>
+            </div>
+          </form>
+        )}
 
         <div
           style={{
-            marginTop: 18,
+            marginTop: 20,
             paddingTop: 16,
             borderTop: '1px dashed var(--border-strong)',
             display: 'flex',
@@ -243,7 +298,7 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
           }}
         >
           <p style={{ fontSize: '0.78rem', color: 'var(--olive-muted)', textAlign: 'center' }}>
-            Want to explore immediately with an isolated session?
+            Testing or evaluating? Start an instant isolated session:
           </p>
           <button
             type="button"
@@ -251,7 +306,7 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
             onClick={handleQuickDemo}
             disabled={loading}
           >
-            <Sparkles size={16} /> Launch Instant Demo Session ({city}, {diet})
+            <Sparkles size={16} /> Launch Instant Demo Session
           </button>
         </div>
       </div>

@@ -273,3 +273,18 @@ Outputs:
 
 - The default automated evaluation run (`python -m evals.run_evals`) executes deterministically against real PostgreSQL + live `/mcp` without incurring Gemini API token charges (`$0.00` estimated cost); live Gemini natural-language quality can be evaluated separately when `GEMINI_API_KEY` is configured.
 - Jain ingredient screening combines structured `jain_friendly` metadata with dish-name keyword checks (onion, garlic, potato, ginger, carrot, mushroom, etc.); full ingredient-list tables are not present in the v1 dataset.
+
+
+---
+
+## Phone Number + OTP Authentication Architecture
+
+- **Primary Login Flow**:
+  1. `POST /api/auth/otp/request` — validates & normalizes Indian mobile numbers (`+91XXXXXXXXXX`), enforces resend cooldown (`OTP_RESEND_COOLDOWN_SECONDS=30`) and rolling rate limit (`5` requests / `15` min), generates a cryptographically secure 6-digit OTP, dispatches via `SMSProvider` (`dev` or `MSG91`), and persists an HMAC-SHA256 salted hash in `otp_codes` (5-minute TTL, never plaintext).
+  2. `POST /api/auth/otp/verify` — locks the latest unconsumed `otp_codes` row (`SELECT ... FOR UPDATE`), validates expiry, attempt limit (`OTP_MAX_ATTEMPTS=5`), and constant-time HMAC hash, consumes the OTP atomically, registers or authenticates the user by unique `phone_number`, and issues the standard Module 1 JWT (`sub=user.id`) with `is_new_user` and `profile_completed`.
+  3. `POST /api/profile/complete` — completes new-user onboarding (Full Name, optional Email, City, Diet, Allergens, Default Budget, Delivery Address) without duplicating user records.
+- **SMS Provider Abstraction** ([app/services/sms_provider.py](app/services/sms_provider.py)):
+  - Supports `SMS_PROVIDER=dev` (local testing only — strictly forbidden when `APP_ENV=production`) and `SMS_PROVIDER=msg91` (MSG91 OTP v5 API via `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_SENDER_ID`).
+- **Backward & MCP Compatibility**:
+  - Standard JWT claims (`sub=user.id`, `exp`, `iat`) remain unchanged, so Commerce APIs, `/mcp` (`TwiggyJWTTokenVerifier`), all 8 MCP tools, `/api/chat/stream`, and `/api/eval/token` work identically for phone-OTP, email/password, and evaluator users.
+  - Migration `0005_phone_otp_auth` alters `users` non-destructively (preserving all existing users, profiles, carts, and orders).

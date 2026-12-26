@@ -1,6 +1,7 @@
 from functools import lru_cache
+from urllib.parse import quote
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,20 @@ class Settings(BaseSettings):
     APP_VERSION: str = "0.1.0"
 
     DATABASE_URL: str = Field(..., min_length=1)
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def sanitize_database_url(cls, value: str) -> str:
+        """Percent-encode unescaped '@' inside the DB password if present."""
+        if not isinstance(value, str) or "://" not in value:
+            return value
+        scheme, rest = value.split("://", 1)
+        if rest.count("@") > 1:
+            creds, hostpart = rest.rsplit("@", 1)
+            if ":" in creds:
+                user, pwd = creds.split(":", 1)
+                return f"{scheme}://{user}:{quote(pwd, safe='')}@{hostpart}"
+        return value
     JWT_SECRET_KEY: str = Field(..., min_length=16)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60, gt=0)
@@ -32,6 +47,22 @@ class Settings(BaseSettings):
 
     # Module 5: Guardrail configuration
     HIGH_VALUE_ORDER_THRESHOLD: int = Field(default=2000, gt=0)
+
+    # Phone OTP Authentication & SMS Provider
+    APP_ENV: str = "development"
+    SMS_PROVIDER: str = "dev"  # "dev" or "msg91"
+    OTP_EXPIRE_MINUTES: int = Field(default=5, gt=0)
+    OTP_RESEND_COOLDOWN_SECONDS: int = Field(default=30, ge=0)
+    OTP_RATE_LIMIT_MAX_REQUESTS: int = Field(default=5, gt=0)
+    OTP_RATE_LIMIT_WINDOW_MINUTES: int = Field(default=15, gt=0)
+    OTP_MAX_ATTEMPTS: int = Field(default=5, gt=0)
+    OTP_DEV_EXPOSE_CODE: bool = True
+
+    # MSG91 OTP Widget & SMS Provider credentials (backend only — never expose in frontend)
+    MSG91_AUTH_KEY: str | None = None
+    MSG91_WIDGET_ID: str | None = None
+    MSG91_TEMPLATE_ID: str | None = None
+    MSG91_SENDER_ID: str | None = None
 
 
 @lru_cache

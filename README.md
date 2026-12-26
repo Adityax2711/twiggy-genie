@@ -6,7 +6,7 @@ AI-powered food ordering backend built with **FastAPI**, **PostgreSQL**, **SQLAl
 
 ## Modules Implemented
 
-- **Module 1 — Auth, User Profiles & Eval Token**: Argon2id password hashing, JWT Bearer auth, `/api/auth/*`, `/api/profile`, `/api/eval/token`, `/health`.
+- **Module 1 — Auth (Phone + OTP + Legacy Email), User Profiles & Eval Token**: Primary Indian mobile `+91` Phone OTP login (`POST /api/auth/otp/request`, `POST /api/auth/otp/verify`, `POST /api/profile/complete`) with swappable SMS provider (`dev` / `MSG91`), Argon2id legacy auth, JWT Bearer auth, `/api/profile`, `/api/eval/token`, `/health`.
 - **Module 2 — Twiggy Commerce API**: PostgreSQL schema & idempotent seed importer (`120` restaurants, `3,000` dishes from `twiggy dataset/twiggy_genie_v1/`), restaurant/menu search, user-isolated carts, server-side pricing & ETA preview, order placement, and order status lifecycle tracking.
 - **Module 3 — Twiggy MCP Server**: Official Python MCP SDK Streamable HTTP server mounted at `/mcp`, per-user JWT Bearer authentication, **8 commerce MCP tools**, and atomic single-use server-side order confirmation IDs (`order_confirmations`).
 - **Module 4 (Phase 4A & 4B) — AI Agent Backend & Warm Ivory React Frontend**: Gemini-powered food-ordering agent (`google-genai`) connecting dynamically to `/mcp`, persistent PostgreSQL conversations, SSE streaming (`POST /api/chat/stream`), and a light Warm Ivory React + TypeScript dashboard (`frontend/`).
@@ -137,3 +137,29 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:<password>@localhost:543
 | `DELETE /api/chat/conversations/{conversation_id}` | Bearer JWT | Deletes a user-scoped conversation |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture, confirmation ID lifecycle, agent workflow, and example MCP tool requests/responses.
+
+
+---
+
+## MSG91 OTP Widget Integration
+
+Twiggy Genie uses the official **MSG91 OTP Widget Web SDK** (`https://verify.msg91.com/otp-provider.js` with `exposeMethods: true`) on the frontend and verifies the returned MSG91 JWT server-side via `POST https://control.msg91.com/api/v5/widget/verifyAccessToken`.
+
+### Required Environment Variables (never commit `.env` or `frontend/.env`)
+
+**Backend (`.env`)**:
+```env
+MSG91_AUTH_KEY=<your-msg91-auth-key>
+MSG91_WIDGET_ID=<your-msg91-widget-id>
+```
+
+**Frontend (`frontend/.env`)**:
+```env
+VITE_MSG91_WIDGET_ID=<your-msg91-widget-id>
+VITE_MSG91_TOKEN_AUTH=<your-msg91-token-auth>
+```
+
+### MSG91 Dashboard & Localhost Requirements
+- Whitelist `localhost` / `127.0.0.1` (or disable strict domain restriction during local testing) in your MSG91 OTP Widget settings.
+- If CAPTCHA is enabled on your MSG91 Widget, disable it for custom-UI localhost testing or attach a CAPTCHA container ID.
+- Ensure your MSG91 Auth Key has IP whitelisting disabled (or includes your local public IP) so the backend can reach `https://control.msg91.com/api/v5/widget/verifyAccessToken`.

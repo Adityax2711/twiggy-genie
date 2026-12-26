@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.enums import DietType
 
@@ -85,6 +85,12 @@ class ProfileUpdate(BaseModel):
         if value is None:
             return None
         return _normalize_allergens(value)
+
+
+class ProfileCompleteRequest(ProfileBase):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr | None = None
 
 
 class ProfileResponse(BaseModel):

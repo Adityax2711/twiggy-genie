@@ -78,7 +78,11 @@ def signup_user(
 
 def authenticate_user(db: Session, payload: LoginRequest) -> str:
     user = get_user_by_email(db, str(payload.email))
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if (
+        user is None
+        or not user.password_hash
+        or not verify_password(payload.password, user.password_hash)
+    ):
         raise InvalidCredentialsError("Invalid email or password.")
     if not user.is_active:
         raise InactiveUserError("User account is inactive.")

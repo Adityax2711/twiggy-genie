@@ -10,9 +10,27 @@ export type OrderStatus =
 
 export interface User {
   id: string
-  email: string
+  email: string | null
+  phone_number?: string | null
+  is_phone_verified?: boolean
   is_active: boolean
   created_at: string
+}
+
+export interface OTPRequestResponse {
+  phone_number: string
+  message: string
+  expires_in_seconds: number
+  resend_cooldown_seconds: number
+  dev_otp?: string | null
+}
+
+export interface OTPVerifyResponse {
+  access_token: string
+  token_type: string
+  user: User
+  is_new_user: boolean
+  profile_completed: boolean
 }
 
 export interface UserProfile {
