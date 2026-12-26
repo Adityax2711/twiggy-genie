@@ -10,6 +10,7 @@ import {
   User as UserIcon,
   UtensilsCrossed,
 } from 'lucide-react'
+import { SpeedInsights } from '@vercel/speed-insights/react'
 import { api, ApiError } from './api/client'
 import { CartPanel } from './components/CartPanel'
 import { ToastHost, type ToastItem } from './components/ToastHost'
@@ -124,6 +125,7 @@ export function App() {
       <>
         <AuthPage onAuthenticated={handleAuthenticated} notify={notify} />
         <ToastHost toasts={toasts} />
+        <SpeedInsights />
       </>
     )
   }
@@ -143,6 +145,7 @@ export function App() {
           notify={notify}
         />
         <ToastHost toasts={toasts} />
+        <SpeedInsights />
       </>
     )
   }
@@ -336,6 +339,7 @@ export function App() {
       </div>
 
       <ToastHost toasts={toasts} />
+      <SpeedInsights />
     </>
   )
 }
