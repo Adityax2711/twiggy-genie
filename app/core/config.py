@@ -23,16 +23,18 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def sanitize_database_url(cls, value: str) -> str:
-        """Percent-encode unescaped '@' inside the DB password if present."""
+        """Normalize postgres:// URLs for psycopg3 and percent-encode '@' in password."""
         if not isinstance(value, str) or "://" not in value:
             return value
         scheme, rest = value.split("://", 1)
+        if scheme in ("postgres", "postgresql"):
+            scheme = "postgresql+psycopg"
         if rest.count("@") > 1:
             creds, hostpart = rest.rsplit("@", 1)
             if ":" in creds:
                 user, pwd = creds.split(":", 1)
                 return f"{scheme}://{user}:{quote(pwd, safe='')}@{hostpart}"
-        return value
+        return f"{scheme}://{rest}"
     JWT_SECRET_KEY: str = Field(..., min_length=16)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60, gt=0)
@@ -60,6 +62,13 @@ class Settings(BaseSettings):
     OTP_RATE_LIMIT_WINDOW_MINUTES: int = Field(default=15, gt=0)
     OTP_MAX_ATTEMPTS: int = Field(default=5, gt=0)
     OTP_DEV_EXPOSE_CODE: bool = True
+
+    # CORS configuration (comma-separated origins + regex for Vercel preview/prod domains)
+    CORS_ORIGINS: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:4173,http://127.0.0.1:4173"
+    )
+    CORS_ORIGIN_REGEX: str = r"^https://.*\.vercel\.app$"
 
     # MSG91 OTP Widget & SMS Provider credentials (backend only — never expose in frontend)
     MSG91_AUTH_KEY: str | None = None
