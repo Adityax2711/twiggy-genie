@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "twiggy-genie-api": {
+      "root": ".",
+      "framework": "fastapi",
+      "entrypoint": "app.main:app",
+      "buildCommand": "pip install -r requirements.txt",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "twiggy-genie-api",
+          "format": "url",
+          "env": "TWIGGY_API_INTERNAL_URL"
+        }
+      ]
+    },
+    "frontend": {
+      "root": "frontend",
+      "framework": "vite",
+      "rewrites": [
+        {
+          "source": "/(.*)",
+          "destination": "/index.html"
+        }
+      ]
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "twiggy-genie-api"
+      }
+    },
+    {
+      "source": "/mcp",
+      "destination": {
+        "service": "twiggy-genie-api"
+      }
+    },
+    {
+      "source": "/mcp/(.*)",
+      "destination": {
+        "service": "twiggy-genie-api"
+      }
+    },
+    {
+      "source": "/health",
+      "destination": {
+        "service": "twiggy-genie-api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
+  ]
+}

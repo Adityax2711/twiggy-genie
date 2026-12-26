@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID
@@ -115,9 +116,22 @@ def create_mcp_server(
         return factory()
 
     verifier = TwiggyJWTTokenVerifier(session_factory=session_factory)
+    vercel_host = os.environ.get("VERCEL_URL", "").strip()
+    bound_internal_url = os.environ.get("TWIGGY_API_INTERNAL_URL", "").strip()
+    if vercel_host:
+        base_url = (
+            vercel_host
+            if vercel_host.startswith(("http://", "https://"))
+            else f"https://{vercel_host}"
+        ).rstrip("/")
+    elif bound_internal_url:
+        base_url = bound_internal_url.rstrip("/")
+    else:
+        base_url = "http://localhost:8000"
+
     auth_settings = AuthSettings(
-        issuer_url=AnyHttpUrl("http://localhost:8000"),
-        resource_server_url=AnyHttpUrl("http://localhost:8000/mcp"),
+        issuer_url=AnyHttpUrl(base_url),
+        resource_server_url=AnyHttpUrl(f"{base_url}/mcp"),
         required_scopes=["twiggy:user"],
         validate_token_resource=False,
     )

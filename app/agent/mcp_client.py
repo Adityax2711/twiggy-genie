@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
@@ -133,6 +134,16 @@ def _parse_mcp_call_result(tool_name: str, result: Any) -> MCPToolCallResult:
     return MCPToolCallResult(tool_name=tool_name, is_error=False, content=parsed)
 
 
+def resolve_mcp_server_url(explicit_url: str | None = None) -> str:
+    """Resolve the MCP endpoint URL, preferring explicit URL, then Vercel Service binding, then config."""
+    if explicit_url:
+        return explicit_url
+    bound_base = os.environ.get("TWIGGY_API_INTERNAL_URL", "").strip()
+    if bound_base:
+        return f"{bound_base.rstrip('/')}/mcp"
+    return get_settings().MCP_SERVER_URL
+
+
 class TwiggyMCPClient:
     """Streamable HTTP MCP client bound to a single authenticated user's Bearer token."""
 
@@ -145,7 +156,7 @@ class TwiggyMCPClient:
     ) -> None:
         settings = get_settings()
         self.bearer_token = bearer_token
-        self.mcp_url = mcp_url or settings.MCP_SERVER_URL
+        self.mcp_url = resolve_mcp_server_url(mcp_url)
         self.timeout_seconds = (
             timeout_seconds
             if timeout_seconds is not None
