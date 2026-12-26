@@ -36,17 +36,57 @@ declare global {
   }
 }
 
+let runtimeWidgetConfig: {
+  widgetId: string
+  tokenAuth: string
+  configured: boolean
+} | null = null
+
 export function getMsg91WidgetConfig(): {
   widgetId: string
   tokenAuth: string
   configured: boolean
 } {
+  if (runtimeWidgetConfig?.configured) {
+    return runtimeWidgetConfig
+  }
   const widgetId = ((import.meta.env.VITE_MSG91_WIDGET_ID as string | undefined) || '').trim()
   const tokenAuth = ((import.meta.env.VITE_MSG91_TOKEN_AUTH as string | undefined) || '').trim()
   return {
     widgetId,
     tokenAuth,
     configured: Boolean(widgetId && tokenAuth),
+  }
+}
+
+export async function loadMsg91WidgetConfig(): Promise<{
+  widgetId: string
+  tokenAuth: string
+  configured: boolean
+}> {
+  const local = getMsg91WidgetConfig()
+  if (local.configured) {
+    return local
+  }
+  const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').trim()
+  try {
+    const res = await fetch(`${apiBase}/api/auth/otp/config`)
+    if (!res.ok) return local
+    const data = (await res.json()) as {
+      widget_id?: string
+      token_auth?: string
+      configured?: boolean
+    }
+    const widgetId = (data.widget_id || '').trim()
+    const tokenAuth = (data.token_auth || '').trim()
+    runtimeWidgetConfig = {
+      widgetId,
+      tokenAuth,
+      configured: Boolean(widgetId && tokenAuth),
+    }
+    return runtimeWidgetConfig
+  } catch {
+    return local
   }
 }
 
@@ -101,7 +141,7 @@ function loadScript(src: string): Promise<void> {
 }
 
 export async function ensureMsg91WidgetReady(): Promise<void> {
-  const { widgetId, tokenAuth, configured } = getMsg91WidgetConfig()
+  const { widgetId, tokenAuth, configured } = await loadMsg91WidgetConfig()
   if (!configured) {
     throw new Error(
       'MSG91 OTP Widget is not configured. Set VITE_MSG91_WIDGET_ID and VITE_MSG91_TOKEN_AUTH in frontend/.env.',

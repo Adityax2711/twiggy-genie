@@ -12,6 +12,7 @@ import {
 import { api } from '../api/client'
 import {
   getMsg91WidgetConfig,
+  loadMsg91WidgetConfig,
   retryMsg91Otp,
   sendMsg91Otp,
   verifyMsg91Otp,
@@ -23,8 +24,21 @@ interface AuthPageProps {
 }
 
 export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
-  const widgetConfig = getMsg91WidgetConfig()
+  const [widgetConfig, setWidgetConfig] = useState(() => getMsg91WidgetConfig())
   const [step, setStep] = useState<'phone' | 'otp'>('phone')
+
+  useEffect(() => {
+    if (widgetConfig.configured) return
+    let active = true
+    void loadMsg91WidgetConfig().then((cfg) => {
+      if (active && cfg.configured) {
+        setWidgetConfig(cfg)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [widgetConfig.configured])
   const [phoneDigits, setPhoneDigits] = useState('')
   const [normalizedPhone, setNormalizedPhone] = useState('')
   const [otp, setOtp] = useState('')

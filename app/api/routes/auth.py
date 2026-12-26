@@ -1,7 +1,10 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -185,6 +188,27 @@ def verify_phone_otp(
         is_new_user=is_new_user,
         profile_completed=profile_completed,
     )
+
+
+@router.get("/otp/config", status_code=status.HTTP_200_OK)
+def get_msg91_public_config() -> dict[str, str | bool]:
+    """Return public MSG91 OTP Widget identifiers for the frontend (never exposes MSG91_AUTH_KEY)."""
+    settings = get_settings()
+    widget_id = (
+        os.environ.get("VITE_MSG91_WIDGET_ID")
+        or settings.MSG91_WIDGET_ID
+        or ""
+    ).strip()
+    token_auth = (
+        os.environ.get("VITE_MSG91_TOKEN_AUTH")
+        or os.environ.get("MSG91_TOKEN_AUTH")
+        or ""
+    ).strip()
+    return {
+        "widget_id": widget_id,
+        "token_auth": token_auth,
+        "configured": bool(widget_id and token_auth),
+    }
 
 
 @router.post(
