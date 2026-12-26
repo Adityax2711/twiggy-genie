@@ -15,6 +15,7 @@ from app.agent.gemini_client import (
     GeminiRateLimitError,
     LLMClient,
 )
+from app.agent.groq_client import GroqClient
 from app.agent.mcp_client import (
     MCPClientError,
     TwiggyMCPClient,
@@ -37,15 +38,129 @@ def _format_sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {payload}\n\n"
 
 
+def _compact_tool_payload_for_llm(tool_name: str, payload: Any) -> Any:
+    """Return a token-efficient version of large MCP tool results for LLM context.
+
+    Preserves all IDs, prices, dietary/allergen safety metadata, confirmation IDs,
+    and totals while stripping verbose fields so free-tier TPM limits aren't exceeded.
+    """
+    if not isinstance(payload, dict):
+        return payload
+
+    if tool_name == "search_restaurants" and isinstance(payload.get("restaurants"), list):
+        compact_restaurants = []
+        for r in payload["restaurants"][:8]:
+            if not isinstance(r, dict):
+                continue
+            item: dict[str, Any] = {
+                "id": r.get("id"),
+                "name": r.get("name"),
+                "cuisine": r.get("cuisine"),
+                "rating": r.get("rating"),
+                "is_open": r.get("is_open"),
+                "delivery_fee": r.get("delivery_fee"),
+                "min_order": r.get("min_order"),
+                "eta_mins": r.get("eta_mins") or r.get("delivery_time_mins"),
+            }
+            compact_restaurants.append(item)
+        return {
+            "count": payload.get("count", len(payload["restaurants"])),
+            "shown": len(compact_restaurants),
+            "restaurants": compact_restaurants,
+        }
+
+    if tool_name == "get_menu" and isinstance(payload.get("dishes"), list):
+        rest = payload.get("restaurant")
+        compact_rest = (
+            {
+                "id": rest.get("id"),
+                "name": rest.get("name"),
+                "cuisine": rest.get("cuisine"),
+                "is_open": rest.get("is_open"),
+            }
+            if isinstance(rest, dict)
+            else rest
+        )
+        compact_dishes = []
+        for d in payload["dishes"][:12]:
+            if not isinstance(d, dict):
+                continue
+            dish_item: dict[str, Any] = {
+                "id": d.get("id"),
+                "name": d.get("name"),
+                "price": d.get("price"),
+                "veg_type": d.get("veg_type"),
+                "jain_friendly": d.get("jain_friendly"),
+                "allergens": d.get("allergens"),
+                "is_available": d.get("is_available"),
+            }
+            if d.get("safety_status"):
+                dish_item["safety_status"] = d.get("safety_status")
+            compact_dishes.append(dish_item)
+        return {
+            "restaurant": compact_rest,
+            "count": payload.get("count", len(payload["dishes"])),
+            "shown": len(compact_dishes),
+            "dishes": compact_dishes,
+        }
+
+    return payload
+
+
+def _summarize_tool_calls_for_history(tool_calls: list[dict[str, Any]]) -> str:
+    """Create a compact JSON summary of prior tool calls for multi-turn memory."""
+    summaries: list[dict[str, Any]] = []
+    for tc in tool_calls[-6:]:
+        tool_name = str(tc.get("tool", ""))
+        result = tc.get("result")
+        compact_result: Any
+        if isinstance(result, dict):
+            if tool_name == "search_restaurants":
+                compact_result = {
+                    "count": result.get("count"),
+                    "restaurant_ids": [
+                        f"{r.get('id')}:{r.get('name')}"
+                        for r in (result.get("restaurants") or [])[:8]
+                        if isinstance(r, dict)
+                    ],
+                }
+            elif tool_name == "get_menu":
+                rest = result.get("restaurant") or {}
+                compact_result = {
+                    "restaurant_id": rest.get("id") if isinstance(rest, dict) else None,
+                    "dish_ids": [
+                        f"{d.get('id')}:{d.get('name')}(₹{d.get('price')})"
+                        for d in (result.get("dishes") or [])[:10]
+                        if isinstance(d, dict)
+                    ],
+                }
+            else:
+                # Keep cart/preview/order/tracking payloads intact (they contain confirmation_id, order_id, totals).
+                compact_result = result
+        else:
+            compact_result = result
+        summaries.append(
+            {
+                "tool": tool_name,
+                "arguments": tc.get("arguments"),
+                "is_error": tc.get("is_error", False),
+                "result": compact_result,
+            }
+        )
+    serialized = json.dumps(summaries, ensure_ascii=False)
+    return serialized[:1500]
+
+
 def _build_history_messages(conversation: Conversation) -> list[dict[str, Any]]:
     """Build LLM message history from persisted conversation messages (excluding current turn)."""
     history: list[dict[str, Any]] = []
-    for msg in conversation.messages:
+    # Keep the most recent 10 messages so prompt size stays well within free-tier TPM limits.
+    for msg in conversation.messages[-10:]:
         text = msg.content
         if msg.role == "assistant" and msg.tool_calls:
             # Summarize prior tool outputs (e.g., restaurant IDs, confirmation IDs, order IDs)
-            # so multi-turn follow-ups retain exact references without inventing IDs.
-            tool_summary = json.dumps(msg.tool_calls, ensure_ascii=False)
+            # so multi-turn follow-ups retain exact references without bloating token count.
+            tool_summary = _summarize_tool_calls_for_history(msg.tool_calls)
             text = f"{text}\n\n[Prior tool context: {tool_summary}]"
         history.append({"role": msg.role, "text": text})
     return history
@@ -99,7 +214,12 @@ async def run_agent_stream(
     system_instruction = build_system_prompt(profile)
 
     try:
-        active_llm: LLMClient = llm_client if llm_client is not None else GeminiClient()
+        if llm_client is not None:
+            active_llm: LLMClient = llm_client
+        elif settings.LLM_PROVIDER.strip().lower() == "groq":
+            active_llm = GroqClient()
+        else:
+            active_llm = GeminiClient()
     except AgentConfigurationError as exc:
         yield _format_sse("error", {"code": "configuration_error", "message": str(exc)})
         return
@@ -202,13 +322,16 @@ async def run_agent_stream(
                     executed_tool_calls.append(record)
                     yield _format_sse("tool_result", record)
 
+                    compact_for_llm = _compact_tool_payload_for_llm(
+                        fc.name, tool_result_payload
+                    )
                     function_responses.append(
                         {
                             "name": fc.name,
                             "response": (
-                                tool_result_payload
-                                if isinstance(tool_result_payload, dict)
-                                else {"result": tool_result_payload}
+                                compact_for_llm
+                                if isinstance(compact_for_llm, dict)
+                                else {"result": compact_for_llm}
                             ),
                         }
                     )

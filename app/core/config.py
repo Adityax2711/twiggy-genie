@@ -38,9 +38,12 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60, gt=0)
     ORDER_CONFIRMATION_EXPIRE_MINUTES: int = Field(default=5, gt=0)
 
-    # Module 4: Gemini & MCP Client configuration
+    # Module 4: LLM Provider (Gemini / Groq) & MCP Client configuration
+    LLM_PROVIDER: str = "gemini"  # "gemini" or "groq"
     GEMINI_API_KEY: str | None = None
     GEMINI_MODEL: str = "gemini-3.5-flash"
+    GROQ_API_KEY: str | None = None
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
     MCP_SERVER_URL: str = "http://127.0.0.1:8000/mcp"
     MCP_REQUEST_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0)
     AGENT_MAX_TOOL_ROUNDS: int = Field(default=8, ge=1, le=20)
