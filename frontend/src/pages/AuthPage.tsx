@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api/client'
 import {
+  ensureMsg91WidgetReady,
   getMsg91WidgetConfig,
   loadMsg91WidgetConfig,
   retryMsg91Otp,
@@ -28,13 +29,25 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
   const [step, setStep] = useState<'phone' | 'otp'>('phone')
 
   useEffect(() => {
-    if (widgetConfig.configured) return
     let active = true
-    void loadMsg91WidgetConfig().then((cfg) => {
-      if (active && cfg.configured) {
+    void (async () => {
+      const cfg = widgetConfig.configured
+        ? widgetConfig
+        : await loadMsg91WidgetConfig()
+      if (!active) return
+      if (cfg.configured && !widgetConfig.configured) {
         setWidgetConfig(cfg)
       }
-    })
+      if (cfg.configured) {
+        // Pre-initialize the official MSG91 Web SDK on page load so it is ready
+        // before the user clicks Send OTP (prevents first-click init race).
+        try {
+          await ensureMsg91WidgetReady()
+        } catch {
+          // If preload fails (e.g. transient network), Send OTP will retry and show the error.
+        }
+      }
+    })()
     return () => {
       active = false
     }
