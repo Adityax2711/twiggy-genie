@@ -1,7 +1,9 @@
+import os
 from functools import lru_cache
+from typing import Any
 from urllib.parse import quote
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +21,19 @@ class Settings(BaseSettings):
     APP_VERSION: str = "0.1.0"
 
     DATABASE_URL: str = Field(..., min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def prefer_managed_cloud_database_url(cls, data: Any) -> Any:
+        """Prefer Vercel/Neon managed database env vars over any legacy local DATABASE_URL."""
+        for env_name in ("NEON_DATABASE_URL", "STORAGE_DATABASE_URL", "POSTGRES_URL"):
+            cloud_url = os.environ.get(env_name, "").strip()
+            if cloud_url:
+                if isinstance(data, dict):
+                    data = dict(data)
+                    data["DATABASE_URL"] = cloud_url
+                break
+        return data
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

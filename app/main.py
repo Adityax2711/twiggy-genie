@@ -1,13 +1,39 @@
+import logging
+import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.router import api_router
 from app.core.config import get_settings
+from app.db.base import Base
+from app.db.seed import seed_commerce_data
+from app.db.session import SessionLocal, engine
 from app.mcp.server import create_mcp_http_app, create_mcp_server
+import app.models  # noqa: F401 — ensure all SQLAlchemy tables are registered on Base.metadata
+
+logger = logging.getLogger(__name__)
+
+
+def _bootstrap_vercel_database() -> None:
+    """On Vercel serverless startup, ensure tables exist and seed 120 restaurants + 3,000 dishes once."""
+    if not os.environ.get("VERCEL"):
+        return
+    try:
+        from app.models.restaurant import Restaurant
+
+        Base.metadata.create_all(bind=engine)
+        with SessionLocal() as db:
+            count = db.execute(select(func.count(Restaurant.id))).scalar_one()
+            if count == 0:
+                seed_commerce_data(db)
+                logger.info("Seeded Vercel database with Twiggy catalog")
+    except Exception as exc:
+        logger.warning("Vercel DB bootstrap skipped/failed: %s", type(exc).__name__)
 
 
 def create_app(
@@ -19,6 +45,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        _bootstrap_vercel_database()
         async with mcp_server.session_manager.run():
             yield
 
