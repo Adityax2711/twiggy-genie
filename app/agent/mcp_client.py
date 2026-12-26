@@ -135,12 +135,20 @@ def _parse_mcp_call_result(tool_name: str, result: Any) -> MCPToolCallResult:
 
 
 def resolve_mcp_server_url(explicit_url: str | None = None) -> str:
-    """Resolve the MCP endpoint URL, preferring explicit URL, then Vercel Service binding, then config."""
+    """Resolve the MCP endpoint URL: explicit URL -> Vercel deployment URL -> config."""
     if explicit_url:
         return explicit_url
     bound_base = os.environ.get("TWIGGY_API_INTERNAL_URL", "").strip()
     if bound_base:
         return f"{bound_base.rstrip('/')}/mcp"
+    vercel_url = os.environ.get("VERCEL_URL", "").strip()
+    if vercel_url:
+        base = (
+            vercel_url
+            if vercel_url.startswith(("http://", "https://"))
+            else f"https://{vercel_url}"
+        )
+        return f"{base.rstrip('/')}/mcp"
     return get_settings().MCP_SERVER_URL
 
 
