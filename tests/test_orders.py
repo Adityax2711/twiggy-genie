@@ -207,7 +207,7 @@ def test_order_lifecycle_isolation_and_cancellation_rules(client: TestClient) ->
         client.post(
             "/api/cart/items",
             headers=headers_a,
-            json={"dish_id": "D0002", "quantity": 1},
+            json={"dish_id": "D0008", "quantity": 1},
         ).status_code
         == 200
     )

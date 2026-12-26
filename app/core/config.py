@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     MCP_REQUEST_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0)
     AGENT_MAX_TOOL_ROUNDS: int = Field(default=8, ge=1, le=20)
 
+    # Module 5: Guardrail configuration
+    HIGH_VALUE_ORDER_THRESHOLD: int = Field(default=2000, gt=0)
+
 
 @lru_cache
 def get_settings() -> Settings:

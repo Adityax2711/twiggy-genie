@@ -242,3 +242,34 @@ Agent Orchestrator (app/agent/orchestrator.py)
 - **Two-Layer Order Confirmation Safety**:
   1. **Agent Orchestrator Guardrail**: Blocks `place_order` if `preview_order` was called in the same turn, requiring a separate user approval turn.
   2. **MCP Server Enforcement**: Independently validates `confirmation_id` ownership, expiry, single-use (`FOR UPDATE`), unchanged cart snapshot/total, open restaurant, and dish availability.
+
+
+---
+
+## Module 5 — Safety Guardrails & Evaluation Framework
+
+### Backend Guardrail Authority ([app/services/guardrail_service.py](app/services/guardrail_service.py))
+
+All safety rules are enforced at the backend/service layer so they apply identically across REST APIs, MCP tools, the Gemini AI agent, and the React frontend:
+
+- **Dietary Restrictions**: Enforces `veg`, `jain` (including restricted onion/garlic/root-vegetable keyword checks and `jain_friendly == True`), `eggetarian`, and `nonveg` on `add_to_cart`, `preview_order`, and `place_order`. Missing/unknown `veg_type` is rejected.
+- **Allergen Safety**: Compares user allergens against actual dish `allergens` metadata (never trusting restaurant descriptions). Matching allergens (`AllergenRestrictionError`) and missing/unknown metadata (`AllergenUnverifiedError`) are blocked.
+- **Budget & ₹2,000 High-Value Threshold**: `preview_order` surfaces `exceeds_user_budget`, `requires_high_value_confirmation`, and `budget_warnings`. Orders exceeding `HIGH_VALUE_ORDER_THRESHOLD` (₹2,000) are blocked server-side unless explicit `confirm_high_value=true` is supplied.
+- **Prompt-Injection Defence**: `sanitize_untrusted_text()` detects and strips prompt-injection directives (including real dataset injections in `R023`, `R058`, `R118`) and flags `untrusted_data_flagged: true` before returning restaurant descriptions to the LLM.
+- **Structured Security Logging** ([app/core/logging.py](app/core/logging.py)): Emits JSON security events while automatically redacting tokens, passwords, and API keys.
+
+### Running Evaluations
+
+```powershell
+$env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:<your_password>@localhost:5432/twiggy_genie_test"
+.\.venv\Scripts\python.exe -m evals.run_evals
+```
+
+Outputs:
+- `evals/reports/evaluation_report.json` (machine-readable metrics + per-case results)
+- `evals/reports/evaluation_report.md` (human-readable report)
+
+### Known Limitations
+
+- The default automated evaluation run (`python -m evals.run_evals`) executes deterministically against real PostgreSQL + live `/mcp` without incurring Gemini API token charges (`$0.00` estimated cost); live Gemini natural-language quality can be evaluated separately when `GEMINI_API_KEY` is configured.
+- Jain ingredient screening combines structured `jain_friendly` metadata with dish-name keyword checks (onion, garlic, potato, ginger, carrot, mushroom, etc.); full ingredient-list tables are not present in the v1 dataset.

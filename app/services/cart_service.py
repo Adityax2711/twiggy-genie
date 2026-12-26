@@ -5,12 +5,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.cart import Cart, CartItem
 from app.models.dish import Dish
+from app.models.user_profile import UserProfile
 from app.schemas.cart import (
     CartItemAddRequest,
     CartItemResponse,
     CartItemUpdateRequest,
     CartResponse,
 )
+from app.services.guardrail_service import validate_dish_for_profile
 
 
 class DishNotFoundError(Exception):
@@ -112,6 +114,11 @@ def add_item_to_cart(
         )
     if not dish.is_available:
         raise DishUnavailableError(f"Dish '{dish.name}' ({dish.id}) is currently unavailable.")
+
+    profile = db.execute(
+        select(UserProfile).where(UserProfile.user_id == user_id)
+    ).scalar_one_or_none()
+    validate_dish_for_profile(dish, profile)
 
     cart = _load_user_cart(db, user_id)
     if cart is None:

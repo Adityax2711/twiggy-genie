@@ -167,7 +167,10 @@ export const api = {
       { method: 'POST', body: JSON.stringify(promo_code ? { promo_code } : {}) },
       token,
     ),
-  placeOrder: (token: string, payload: { promo_code?: string; notes?: string } = {}) =>
+  placeOrder: (
+    token: string,
+    payload: { promo_code?: string; notes?: string; confirm_high_value?: boolean } = {},
+  ) =>
     apiFetch<Order>(
       '/api/orders',
       { method: 'POST', body: JSON.stringify(payload) },

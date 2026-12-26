@@ -17,6 +17,12 @@ from app.schemas.order import (
     OrderPreviewResponse,
 )
 from app.services.cart_service import DishUnavailableError, RestaurantClosedError
+from app.services.guardrail_service import (
+    BudgetEvaluation,
+    enforce_high_value_confirmation,
+    evaluate_budget_guardrails,
+    validate_dish_for_profile,
+)
 
 FREE_DELIVERY_THRESHOLD = 500
 BASE_DELIVERY_FEE = 40
@@ -66,6 +72,7 @@ class _ComputedOrderTotals:
     delivery_address: str | None
     delivery_latitude: float | None
     delivery_longitude: float | None
+    budget_evaluation: BudgetEvaluation
 
 
 def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -134,6 +141,10 @@ def _compute_order_from_cart(
             f"Restaurant '{restaurant.name}' ({restaurant.id}) is currently closed and cannot accept orders."
         )
 
+    profile = db.execute(
+        select(UserProfile).where(UserProfile.user_id == user_id)
+    ).scalar_one_or_none()
+
     lines: list[OrderLinePreview] = []
     subtotal = 0
     max_prep_minutes = 0
@@ -144,6 +155,7 @@ def _compute_order_from_cart(
             raise DishUnavailableError(
                 f"Dish '{dish.name}' ({dish.id}) is currently out of stock."
             )
+        validate_dish_for_profile(dish, profile)
         line_total = dish.price * item.quantity
         subtotal += line_total
         max_prep_minutes = max(max_prep_minutes, dish.prep_minutes)
@@ -161,10 +173,7 @@ def _compute_order_from_cart(
     delivery_fee = 0 if subtotal >= FREE_DELIVERY_THRESHOLD else BASE_DELIVERY_FEE
     tax_amount = round(subtotal * GST_RATE)
     total_amount = max(0, subtotal - discount_amount + delivery_fee + tax_amount)
-
-    profile = db.execute(
-        select(UserProfile).where(UserProfile.user_id == user_id)
-    ).scalar_one_or_none()
+    budget_eval = evaluate_budget_guardrails(total_amount, profile)
 
     delivery_city = profile.city if profile else restaurant.city
     delivery_address = (
@@ -203,6 +212,7 @@ def _compute_order_from_cart(
         delivery_address=delivery_address,
         delivery_latitude=delivery_latitude,
         delivery_longitude=delivery_longitude,
+        budget_evaluation=budget_eval,
     )
 
 
@@ -225,6 +235,10 @@ def preview_order(
         promo_code_applied=computed.promo_code_applied,
         delivery_city=computed.delivery_city,
         delivery_address=computed.delivery_address,
+        user_budget=computed.budget_evaluation.user_budget,
+        exceeds_user_budget=computed.budget_evaluation.exceeds_user_budget,
+        requires_high_value_confirmation=computed.budget_evaluation.requires_high_value_confirmation,
+        budget_warnings=computed.budget_evaluation.warnings,
     )
 
 
@@ -252,6 +266,10 @@ def create_order_from_cart(
     commit: bool = True,
 ) -> Order:
     computed = _compute_order_from_cart(db, user_id, payload)
+    enforce_high_value_confirmation(
+        computed.total_amount,
+        confirm_high_value=payload.confirm_high_value,
+    )
 
     order = Order(
         user_id=user_id,

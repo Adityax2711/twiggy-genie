@@ -59,11 +59,11 @@ def test_cart_crud_operations(client: TestClient) -> None:
     assert updated.json()["item_count"] == 3
     assert updated.json()["subtotal"] == unit_price * 3
 
-    # Add second item from same restaurant (D0002)
+    # Add second veg item from same restaurant (D0008)
     second = client.post(
         "/api/cart/items",
         headers=headers,
-        json={"dish_id": "D0002", "quantity": 1},
+        json={"dish_id": "D0008", "quantity": 1},
     )
     assert second.status_code == 200
     assert len(second.json()["items"]) == 2
@@ -71,7 +71,7 @@ def test_cart_crud_operations(client: TestClient) -> None:
     # Remove first item
     removed = client.delete("/api/cart/items/D0001", headers=headers)
     assert removed.status_code == 200
-    assert [i["dish_id"] for i in removed.json()["items"]] == ["D0002"]
+    assert [i["dish_id"] for i in removed.json()["items"]] == ["D0008"]
 
     # Clear cart
     cleared = client.delete("/api/cart", headers=headers)

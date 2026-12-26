@@ -17,6 +17,10 @@ from app.schemas.order import (
     OrderStatusUpdateRequest,
 )
 from app.services.cart_service import DishUnavailableError, RestaurantClosedError
+from app.services.guardrail_service import (
+    GuardrailViolationError,
+    HighValueOrderConfirmationRequiredError,
+)
 from app.services.order_service import (
     EmptyCartError,
     InvalidPromoCodeError,
@@ -55,6 +59,11 @@ def preview_user_order(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+    except GuardrailViolationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post(
@@ -75,9 +84,18 @@ def place_order(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
-    except (RestaurantClosedError, DishUnavailableError) as exc:
+    except (
+        RestaurantClosedError,
+        DishUnavailableError,
+        HighValueOrderConfirmationRequiredError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except GuardrailViolationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
     return OrderResponse.model_validate(order)

@@ -16,6 +16,7 @@ from app.schemas.order import (
     OrderPreviewRequest,
     OrderPreviewResponse,
 )
+from app.services.guardrail_service import enforce_high_value_confirmation
 from app.services.order_service import create_order_from_cart, preview_order
 
 
@@ -101,6 +102,7 @@ def consume_confirmation_and_place_order(
     user_id: UUID,
     confirmation_id: str,
     *,
+    confirm_high_value: bool = False,
     notes: str | None = None,
 ) -> Order:
     """Atomically validate and consume a confirmation ID, then place the order."""
@@ -147,10 +149,19 @@ def consume_confirmation_and_place_order(
             "Please call preview_order again to get a new confirmation_id."
         )
 
+    enforce_high_value_confirmation(
+        current_preview.total_amount,
+        confirm_high_value=confirm_high_value,
+    )
+
     order = create_order_from_cart(
         db,
         user_id,
-        OrderCreateRequest(promo_code=promo_code, notes=notes),
+        OrderCreateRequest(
+            promo_code=promo_code,
+            notes=notes,
+            confirm_high_value=confirm_high_value,
+        ),
         commit=False,
     )
 

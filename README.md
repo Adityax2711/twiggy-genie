@@ -9,7 +9,8 @@ AI-powered food ordering backend built with **FastAPI**, **PostgreSQL**, **SQLAl
 - **Module 1 — Auth, User Profiles & Eval Token**: Argon2id password hashing, JWT Bearer auth, `/api/auth/*`, `/api/profile`, `/api/eval/token`, `/health`.
 - **Module 2 — Twiggy Commerce API**: PostgreSQL schema & idempotent seed importer (`120` restaurants, `3,000` dishes from `twiggy dataset/twiggy_genie_v1/`), restaurant/menu search, user-isolated carts, server-side pricing & ETA preview, order placement, and order status lifecycle tracking.
 - **Module 3 — Twiggy MCP Server**: Official Python MCP SDK Streamable HTTP server mounted at `/mcp`, per-user JWT Bearer authentication, **8 commerce MCP tools**, and atomic single-use server-side order confirmation IDs (`order_confirmations`).
-- **Module 4 (Phase 4A) — AI Agent Backend**: Gemini-powered food-ordering agent (`google-genai`) that connects dynamically to `/mcp` over Streamable HTTP using the authenticated user's Bearer token, maintains persistent PostgreSQL conversations (`conversations`, `conversation_messages`), grounds responses in user profile preferences, enforces explicit order confirmation, and streams progress via SSE (`POST /api/chat/stream`).
+- **Module 4 (Phase 4A & 4B) — AI Agent Backend & Warm Ivory React Frontend**: Gemini-powered food-ordering agent (`google-genai`) connecting dynamically to `/mcp`, persistent PostgreSQL conversations, SSE streaming (`POST /api/chat/stream`), and a light Warm Ivory React + TypeScript dashboard (`frontend/`).
+- **Module 5 — Safety Guardrails & Evaluation Framework**: Backend-enforced dietary (`veg`, `jain` + root/allium ingredient checks, `eggetarian`, `nonveg`), allergen (known + unverified metadata), budget & mandatory ₹2,000 high-value confirmation guardrails, prompt-injection detection/sanitization for untrusted restaurant descriptions, structured security logging, and a 26-scenario evaluation suite (`evals/run_evals.py`).
 
 ---
 

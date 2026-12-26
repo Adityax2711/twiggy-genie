@@ -21,6 +21,7 @@ from app.services.cart_service import (
     remove_cart_item,
     update_cart_item,
 )
+from app.services.guardrail_service import GuardrailViolationError
 
 router = APIRouter(prefix="/api/cart", tags=["cart"])
 
@@ -61,6 +62,11 @@ def add_cart_item(
     ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except GuardrailViolationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
 

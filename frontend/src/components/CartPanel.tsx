@@ -112,7 +112,10 @@ export function CartPanel({
   const handlePlaceOrder = async () => {
     setBusy(true)
     try {
-      const order = await api.placeOrder(token, { promo_code: appliedPromo })
+      const order = await api.placeOrder(token, {
+        promo_code: appliedPromo,
+        confirm_high_value: Boolean(preview?.requires_high_value_confirmation),
+      })
       const emptyCart = await api.getCart(token)
       onCartChanged(emptyCart)
       setAppliedPromo(undefined)

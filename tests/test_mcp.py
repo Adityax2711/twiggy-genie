@@ -346,9 +346,9 @@ def test_mcp_cart_isolation_and_validations(
     assert "closed" in str(closed_err).lower()
 
     # Unavailable dish -> rejected
-    d0002 = db_session.get(Dish, "D0002")
-    assert d0002 is not None
-    d0002.is_available = False
+    d0008 = db_session.get(Dish, "D0008")
+    assert d0008 is not None
+    d0008.is_available = False
     db_session.commit()
     try:
         is_err, unavail_err = asyncio.run(
@@ -356,13 +356,13 @@ def test_mcp_cart_isolation_and_validations(
                 live_mcp_url,
                 token_b,
                 "add_to_cart",
-                {"restaurant_id": "R001", "dish_id": "D0002", "quantity": 1},
+                {"restaurant_id": "R001", "dish_id": "D0008", "quantity": 1},
             )
         )
         assert is_err
         assert "unavailable" in str(unavail_err).lower()
     finally:
-        d0002.is_available = True
+        d0008.is_available = True
         db_session.commit()
 
 
@@ -436,7 +436,7 @@ def test_mcp_confirmation_safety_order_tracking_and_cancellation(
             live_mcp_url,
             token_a,
             "add_to_cart",
-            {"restaurant_id": "R001", "dish_id": "D0002", "quantity": 1},
+            {"restaurant_id": "R001", "dish_id": "D0008", "quantity": 1},
         )
     )
     assert not is_err

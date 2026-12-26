@@ -19,6 +19,7 @@ class OrderPreviewRequest(BaseModel):
 
 class OrderCreateRequest(OrderPreviewRequest):
     notes: str | None = Field(default=None, max_length=500)
+    confirm_high_value: bool = False
 
 
 class OrderLinePreview(BaseModel):
@@ -42,6 +43,10 @@ class OrderPreviewResponse(BaseModel):
     promo_code_applied: str | None = None
     delivery_city: str
     delivery_address: str | None = None
+    user_budget: int | None = None
+    exceeds_user_budget: bool = False
+    requires_high_value_confirmation: bool = False
+    budget_warnings: list[str] = Field(default_factory=list)
 
 
 class OrderItemResponse(BaseModel):

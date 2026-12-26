@@ -103,6 +103,10 @@ export interface OrderPreview {
   promo_code_applied: string | null
   delivery_city: string
   delivery_address: string | null
+  user_budget?: number | null
+  exceeds_user_budget?: boolean
+  requires_high_value_confirmation?: boolean
+  budget_warnings?: string[]
 }
 
 export interface OrderStatusHistoryEntry {
