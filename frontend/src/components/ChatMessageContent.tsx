@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 
 function renderInline(text: string): ReactNode[] {
   const tokens: ReactNode[] = []
-  // Safe JSX-only parser for **bold** and `code` (no dangerouslySetInnerHTML).
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g
+  // Safe JSX-only parser for **bold**, *italic*, and `code` (no dangerouslySetInnerHTML).
+  const pattern = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|`[^`]+`)/g
   let lastIndex = 0
   let match: RegExpExecArray | null
   let key = 0
@@ -15,6 +15,8 @@ function renderInline(text: string): ReactNode[] {
     const raw = match[0]
     if (raw.startsWith('**') && raw.endsWith('**')) {
       tokens.push(<strong key={`b-${key++}`}>{raw.slice(2, -2)}</strong>)
+    } else if (raw.startsWith('*') && raw.endsWith('*')) {
+      tokens.push(<em key={`i-${key++}`}>{raw.slice(1, -1)}</em>)
     } else if (raw.startsWith('`') && raw.endsWith('`')) {
       tokens.push(
         <code key={`c-${key++}`} className="chat-inline-code">
@@ -54,6 +56,19 @@ function splitTableCells(line: string): string[] {
     .map((c) => c.trim())
 }
 
+function normalizeTableRow(headers: string[], rawRow: string[]): string[] {
+  // Handle LLM output that merges first two columns with a dash, e.g.
+  // "| **Aloo Paratha** – *Dosa Cafe 21* | ₹92 | 4.9 | 2 | 12 min |" under 6 headers.
+  if (rawRow.length === headers.length - 1 && rawRow.length >= 2) {
+    const first = rawRow[0]
+    const splitMatch = first.match(/^(.*?)\s+[–—-]\s+(.*)$/)
+    if (splitMatch && splitMatch[1].trim() && splitMatch[2].trim()) {
+      return [splitMatch[1].trim(), splitMatch[2].trim(), ...rawRow.slice(1)]
+    }
+  }
+  return rawRow
+}
+
 function isNumericLike(cell: string): boolean {
   const plain = cell.replace(/\*\*/g, '').replace(/[₹★,\s]/g, '')
   return /^\d+(\.\d+)?$/.test(plain)
@@ -74,7 +89,7 @@ export function ChatMessageContent({ text }: { text: string }) {
       i += 2
       const bodyRows: string[][] = []
       while (i < lines.length && isTableRow(lines[i])) {
-        bodyRows.push(splitTableCells(lines[i]))
+        bodyRows.push(normalizeTableRow(headers, splitTableCells(lines[i])))
         i++
       }
       blocks.push(
