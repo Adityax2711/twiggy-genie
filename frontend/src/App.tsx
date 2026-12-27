@@ -10,13 +10,12 @@ import {
   User as UserIcon,
   UtensilsCrossed,
 } from 'lucide-react'
-import { api, ApiError } from './api/client'
+import { api } from './api/client'
 import { CartPanel } from './components/CartPanel'
 import { ToastHost, type ToastItem } from './components/ToastHost'
 import { AuthPage } from './pages/AuthPage'
 import { ChatPage } from './pages/ChatPage'
 import { DashboardPage } from './pages/DashboardPage'
-import { OnboardingPage } from './pages/OnboardingPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RestaurantsPage } from './pages/RestaurantsPage'
@@ -33,7 +32,6 @@ export function App() {
   const [tab, setTab] = useState<TabKey>('dashboard')
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
-  const [needsOnboarding, setNeedsOnboarding] = useState(false)
   const [cart, setCart] = useState<Cart | null>(null)
   const [orders, setOrders] = useState<Order[]>([])
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
@@ -81,10 +79,7 @@ export function App() {
     setLoadingRestaurants(true)
     Promise.all([
       api.me(token),
-      api.getProfile(token).catch((err) => {
-        if (err instanceof ApiError && err.status === 404) return null
-        throw err
-      }),
+      api.getProfile(token),
       api.getCart(token),
       api.listOrders(token),
       api.listRestaurants({ limit: 120 }),
@@ -93,7 +88,6 @@ export function App() {
         if (cancelled) return
         setUser(u)
         setProfile(p)
-        setNeedsOnboarding(p === null)
         setCart(c)
         setOrders(o.items)
         setRestaurants(r.items)
@@ -112,9 +106,8 @@ export function App() {
     }
   }, [token, handleLogout, notify])
 
-  const handleAuthenticated = (newToken: string, profileCompleted: boolean) => {
+  const handleAuthenticated = (newToken: string) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, newToken)
-    setNeedsOnboarding(!profileCompleted)
     setToken(newToken)
     setTab('dashboard')
   }
@@ -123,25 +116,6 @@ export function App() {
     return (
       <>
         <AuthPage onAuthenticated={handleAuthenticated} notify={notify} />
-        <ToastHost toasts={toasts} />
-      </>
-    )
-  }
-
-  if (needsOnboarding) {
-    return (
-      <>
-        <OnboardingPage
-          token={token}
-          phoneNumber={user?.phone_number}
-          onCompleted={(completedProfile) => {
-            setProfile(completedProfile)
-            setNeedsOnboarding(false)
-            setTab('dashboard')
-          }}
-          onLogout={handleLogout}
-          notify={notify}
-        />
         <ToastHost toasts={toasts} />
       </>
     )

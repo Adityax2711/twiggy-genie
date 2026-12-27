@@ -4,8 +4,6 @@ import type {
   ConversationSummary,
   DietType,
   Dish,
-  OTPRequestResponse,
-  OTPVerifyResponse,
   Order,
   OrderPreview,
   OrderStatus,
@@ -63,45 +61,7 @@ async function apiFetch<T>(
 }
 
 export const api = {
-  // MSG91 OTP Widget Server-Side Verification (Primary)
-  verifyMsg91Widget: (phone_number: string, access_token: string) =>
-    apiFetch<OTPVerifyResponse>('/api/auth/otp/msg91/verify', {
-      method: 'POST',
-      body: JSON.stringify({ phone_number, access_token }),
-    }),
-
-  // Phone OTP Auth (Fallback / Local Dev)
-  requestOtp: (phone_number: string) =>
-    apiFetch<OTPRequestResponse>('/api/auth/otp/request', {
-      method: 'POST',
-      body: JSON.stringify({ phone_number }),
-    }),
-
-  verifyOtp: (phone_number: string, otp: string) =>
-    apiFetch<OTPVerifyResponse>('/api/auth/otp/verify', {
-      method: 'POST',
-      body: JSON.stringify({ phone_number, otp }),
-    }),
-
-  completeProfile: (
-    token: string,
-    payload: {
-      full_name?: string | null
-      email?: string | null
-      city: string
-      address?: string | null
-      diet: DietType
-      allergens: string[]
-      default_budget: number
-    },
-  ) =>
-    apiFetch<UserProfile>(
-      '/api/profile/complete',
-      { method: 'POST', body: JSON.stringify(payload) },
-      token,
-    ),
-
-  // Legacy Email Auth & Eval Demo
+  // Email/Password Authentication & Eval Demo
   signup: (payload: {
     email: string
     password: string

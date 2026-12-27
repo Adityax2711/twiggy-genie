@@ -108,7 +108,10 @@ def _compact_tool_payload_for_llm(tool_name: str, payload: Any) -> Any:
 
 
 def _summarize_tool_calls_for_history(tool_calls: list[dict[str, Any]]) -> str:
-    """Create a compact JSON summary of prior tool calls for multi-turn memory."""
+    """Create a compact JSON summary of prior tool calls for multi-turn memory.
+
+    Always preserves critical state such as confirmation_id, order_id, and totals.
+    """
     summaries: list[dict[str, Any]] = []
     for tc in tool_calls[-6:]:
         tool_name = str(tc.get("tool", ""))
@@ -120,7 +123,7 @@ def _summarize_tool_calls_for_history(tool_calls: list[dict[str, Any]]) -> str:
                     "count": result.get("count"),
                     "restaurant_ids": [
                         f"{r.get('id')}:{r.get('name')}"
-                        for r in (result.get("restaurants") or [])[:8]
+                        for r in (result.get("restaurants") or [])[:5]
                         if isinstance(r, dict)
                     ],
                 }
@@ -130,12 +133,24 @@ def _summarize_tool_calls_for_history(tool_calls: list[dict[str, Any]]) -> str:
                     "restaurant_id": rest.get("id") if isinstance(rest, dict) else None,
                     "dish_ids": [
                         f"{d.get('id')}:{d.get('name')}(₹{d.get('price')})"
-                        for d in (result.get("dishes") or [])[:10]
+                        for d in (result.get("dishes") or [])[:6]
                         if isinstance(d, dict)
                     ],
                 }
+            elif tool_name in ("add_to_cart", "view_cart"):
+                compact_result = {
+                    "restaurant_id": result.get("restaurant_id"),
+                    "subtotal": result.get("subtotal"),
+                    "item_count": result.get("item_count"),
+                    "items": [
+                        f"{it.get('dish_id')}:{it.get('dish_name')}x{it.get('quantity')}"
+                        for it in (result.get("items") or [])[:6]
+                        if isinstance(it, dict)
+                    ],
+                }
             else:
-                # Keep cart/preview/order/tracking payloads intact (they contain confirmation_id, order_id, totals).
+                # Keep preview_order / place_order / track_order / cancel_order intact
+                # so confirmation_id, order_id, and server totals are never truncated.
                 compact_result = result
         else:
             compact_result = result
@@ -147,8 +162,7 @@ def _summarize_tool_calls_for_history(tool_calls: list[dict[str, Any]]) -> str:
                 "result": compact_result,
             }
         )
-    serialized = json.dumps(summaries, ensure_ascii=False)
-    return serialized[:1500]
+    return json.dumps(summaries, ensure_ascii=False)
 
 
 def _build_history_messages(conversation: Conversation) -> list[dict[str, Any]]:

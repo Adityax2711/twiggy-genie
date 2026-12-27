@@ -89,28 +89,13 @@ class Settings(BaseSettings):
     # Module 5: Guardrail configuration
     HIGH_VALUE_ORDER_THRESHOLD: int = Field(default=2000, gt=0)
 
-    # Phone OTP Authentication & SMS Provider
+    # Application environment & CORS configuration
     APP_ENV: str = "development"
-    SMS_PROVIDER: str = "dev"  # "dev" or "msg91"
-    OTP_EXPIRE_MINUTES: int = Field(default=5, gt=0)
-    OTP_RESEND_COOLDOWN_SECONDS: int = Field(default=30, ge=0)
-    OTP_RATE_LIMIT_MAX_REQUESTS: int = Field(default=5, gt=0)
-    OTP_RATE_LIMIT_WINDOW_MINUTES: int = Field(default=15, gt=0)
-    OTP_MAX_ATTEMPTS: int = Field(default=5, gt=0)
-    OTP_DEV_EXPOSE_CODE: bool = True
-
-    # CORS configuration (comma-separated origins + regex for Vercel preview/prod domains)
     CORS_ORIGINS: str = (
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:4173,http://127.0.0.1:4173"
     )
     CORS_ORIGIN_REGEX: str = r"^https://.*\.vercel\.app$"
-
-    # MSG91 OTP Widget & SMS Provider credentials (backend only — never expose in frontend)
-    MSG91_AUTH_KEY: str | None = None
-    MSG91_WIDGET_ID: str | None = None
-    MSG91_TEMPLATE_ID: str | None = None
-    MSG91_SENDER_ID: str | None = None
 
 
 @lru_cache
