@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { api, streamChat } from '../api/client'
 import type { ConversationMessage, ConversationSummary, UserProfile } from '../types/api'
+import { getDietLabel } from '../utils/cuisineVisuals'
 
 interface ChatPageProps {
   token: string
@@ -56,9 +57,9 @@ export function ChatPage({
 
   const city = profile?.city || 'Bengaluru'
   const suggestedChips = [
-    `Find open ${profile?.diet || 'veg'} restaurants in ${city}`,
+    `Find open ${getDietLabel(profile?.diet)} restaurants in ${city}`,
+    `Suggest meals under ₹${profile?.default_budget || 500}`,
     'Show me the menu of R001',
-    'Add 1 Mysore Masala Dosa from R001 to my cart',
     'Preview my order total',
     'Track my latest order',
   ]
@@ -230,13 +231,17 @@ export function ChatPage({
     <div className="chat-layout">
       {/* Conversations List */}
       <div className="card chat-history-panel">
-        <button className="btn btn-lavender btn-sm" onClick={startNewChat} disabled={streaming}>
+        <button
+          className="btn btn-accent btn-sm btn-pill"
+          onClick={startNewChat}
+          disabled={streaming}
+        >
           <MessageSquarePlus size={15} /> New Chat
         </button>
 
         <div className="chat-history-list">
           {threads.length === 0 ? (
-            <p style={{ fontSize: '0.78rem', color: 'var(--olive-subtle)', padding: '8px 4px' }}>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', padding: '8px 4px' }}>
               Your saved conversations will appear here.
             </p>
           ) : (
@@ -258,8 +263,8 @@ export function ChatPage({
                   </span>
                 </button>
                 <button
-                  className="btn btn-ghost btn-sm"
-                  style={{ padding: 6 }}
+                  className="icon-btn"
+                  style={{ width: 28, height: 28, border: 'none' }}
                   onClick={() => removeThread(t.id)}
                   aria-label="Delete conversation"
                 >
@@ -280,33 +285,21 @@ export function ChatPage({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'var(--white)',
+            background: 'var(--surface)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 12,
-                background: 'var(--lavender-soft)',
-                color: 'var(--lavender-deep)',
-                display: 'grid',
-                placeItems: 'center',
-                border: '1px solid var(--lavender)',
-              }}
-            >
+            <div className="hero-ai-icon">
               <Sparkles size={18} />
             </div>
             <div>
               <h2 style={{ fontSize: '1.02rem' }}>Twiggy Genie Assistant</h2>
-              <p style={{ fontSize: '0.76rem', color: 'var(--olive-muted)' }}>
-                Connected to live MCP tools · Respects your {profile?.diet || 'diet'} preferences &
-                allergens
+              <p style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                Live MCP tools · Respects your {getDietLabel(profile?.diet)} diet & allergens
               </p>
             </div>
           </div>
-          <span className="pill pill-lavender">Streaming SSE</span>
+          <span className="pill pill-accent">Live SSE</span>
         </div>
 
         <div className="chat-messages">
@@ -324,24 +317,16 @@ export function ChatPage({
               }}
             >
               <div
-                style={{
-                  width: 58,
-                  height: 58,
-                  borderRadius: 18,
-                  background: 'var(--lavender-soft)',
-                  border: '1px solid var(--lavender)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  color: 'var(--lavender-deep)',
-                }}
+                className="hero-ai-icon"
+                style={{ width: 58, height: 58, borderRadius: 18 }}
               >
                 <Sparkles size={26} />
               </div>
-              <h3 style={{ fontSize: '1.1rem' }}>Hi! I’m Twiggy Genie</h3>
-              <p style={{ fontSize: '0.88rem', color: 'var(--olive-muted)' }}>
+              <h3 style={{ fontSize: '1.12rem' }}>Hi! I’m Twiggy Genie</h3>
+              <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
                 Tell me what you feel like eating in English or Hinglish. I’ll search real
-                kitchens, filter by your diet & allergens, preview totals, and only place an
-                order once you explicitly approve.
+                kitchens, check allergens, preview server totals, and only place an order once you
+                explicitly confirm.
               </p>
             </div>
           )}
@@ -421,7 +406,11 @@ export function ChatPage({
             onChange={(e) => setInput(e.target.value)}
             disabled={streaming}
           />
-          <button className="btn btn-primary" type="submit" disabled={streaming || !input.trim()}>
+          <button
+            className="btn btn-primary btn-pill"
+            type="submit"
+            disabled={streaming || !input.trim()}
+          >
             <Send size={15} /> Send
           </button>
         </form>

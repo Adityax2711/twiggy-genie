@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { AlertTriangle, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { AlertTriangle, ShieldCheck, Sparkles, UtensilsCrossed } from 'lucide-react'
 import { api } from '../api/client'
+import { FoodImage } from '../components/FoodImage'
 import type { DietType } from '../types/api'
 import { CITIES } from '../utils/cuisineVisuals'
 
@@ -19,6 +20,9 @@ const DIET_OPTIONS: { value: DietType; label: string; hint: string }[] = [
 const ALLERGEN_OPTIONS = ['peanut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish', 'tree_nut']
 
 export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
+  const [mode, setMode] = useState<'profile' | 'login'>('profile')
+
+  // Quick Profile state
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [diet, setDiet] = useState<DietType>('veg')
@@ -27,6 +31,11 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
   const [budgetInput, setBudgetInput] = useState('500')
   const [city, setCity] = useState('Bengaluru')
   const [address, setAddress] = useState('')
+
+  // Login state
+  const [loginEmail, setLoginEmail] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -36,7 +45,7 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
     )
   }
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleProfileSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setErrorBanner(null)
 
@@ -80,219 +89,334 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
     }
   }
 
+  const handleLoginSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    setErrorBanner(null)
+    if (!loginEmail.trim() || !loginPassword) {
+      setErrorBanner('Please enter your email and password.')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await api.login(loginEmail.trim(), loginPassword)
+      notify('Welcome back to Twiggy Genie!')
+      onAuthenticated(res.access_token)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Invalid email or password.'
+      setErrorBanner(msg)
+      notify(msg, 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
     <div className="auth-screen">
-      <div className="card auth-card" style={{ maxWidth: 500, width: '100%' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20 }}>
-          <div className="brand-mark">
-            <UtensilsCrossed size={22} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: '1.4rem', lineHeight: 1.2 }}>Welcome to Twiggy Genie</h1>
-            <p style={{ fontSize: '0.86rem', color: 'var(--olive-muted)', marginTop: 3 }}>
-              Fresh food discovery with your personal AI ordering assistant.
+      <div className="auth-split">
+        {/* Warm Editorial Showcase */}
+        <div className="auth-showcase">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div className="brand-mark">
+                <UtensilsCrossed size={21} />
+              </div>
+              <div>
+                <div className="brand-title" style={{ fontSize: '1.25rem' }}>
+                  Twiggy Genie
+                </div>
+                <div className="brand-subtitle">Premium AI Food Ordering</div>
+              </div>
+            </div>
+
+            <h1 style={{ fontSize: '1.9rem', lineHeight: 1.16 }}>
+              Fresh food discovery tailored to your taste, diet & budget.
+            </h1>
+            <p style={{ color: 'var(--accent-ink)', fontSize: '0.92rem' }}>
+              Browse 120 real partner kitchens across 6 Indian cities or chat with Twiggy Genie to
+              filter dishes safely and preview server-verified totals before you order.
             </p>
           </div>
+
+          <FoodImage
+            src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80"
+            alt="Delicious curated Indian and international meals"
+            className="auth-showcase-img"
+            loading="eager"
+          />
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <span className="pill" style={{ background: 'var(--surface)', color: 'var(--text)' }}>
+              <ShieldCheck size={13} color="var(--green)" /> Allergen & Diet Guardrails
+            </span>
+            <span className="pill" style={{ background: 'var(--surface)', color: 'var(--text)' }}>
+              <Sparkles size={13} color="var(--accent-strong)" /> Live MCP AI Assistant
+            </span>
+          </div>
         </div>
 
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '6px 12px',
-            borderRadius: 999,
-            background: 'var(--lavender-soft)',
-            color: 'var(--olive)',
-            fontSize: '0.78rem',
-            fontWeight: 600,
-            marginBottom: 16,
-          }}
-        >
-          <Sparkles size={14} /> Personalize your AI diet, allergy & budget guardrails
-        </div>
-
-        {errorBanner && (
-          <div
-            role="alert"
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 8,
-              padding: '10px 12px',
-              borderRadius: 12,
-              background: '#FEECE8',
-              border: '1px solid var(--coral)',
-              color: '#9C3B24',
-              fontSize: '0.84rem',
-              marginBottom: 14,
-            }}
-          >
-            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>{errorBanner}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <label className="field-label" htmlFor="onboarding-name">
-              Full Name <span style={{ color: 'var(--coral)' }}>*</span>
-            </label>
-            <input
-              id="onboarding-name"
-              className="input"
-              type="text"
-              required
-              placeholder="e.g., Aditya Raj"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
+        {/* Auth Form Card */}
+        <div className="card auth-card">
+          <div className="auth-mode-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'profile'}
+              className={`auth-mode-tab ${mode === 'profile' ? 'active' : ''}`}
+              onClick={() => {
+                setMode('profile')
+                setErrorBanner(null)
+              }}
+            >
+              Create Profile
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              className={`auth-mode-tab ${mode === 'login' ? 'active' : ''}`}
+              onClick={() => {
+                setMode('login')
+                setErrorBanner(null)
+              }}
+            >
+              Sign In
+            </button>
           </div>
 
-          <div>
-            <label className="field-label" htmlFor="onboarding-email">
-              Email <span style={{ color: 'var(--olive-muted)', fontWeight: 400 }}>(optional)</span>
-            </label>
-            <input
-              id="onboarding-email"
-              className="input"
-              type="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
+          {errorBanner && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                padding: '10px 12px',
+                borderRadius: 12,
+                background: 'var(--danger-soft)',
+                border: '1px solid rgba(217,70,62,0.35)',
+                color: 'var(--danger)',
+                fontSize: '0.84rem',
+                marginBottom: 14,
+              }}
+            >
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>{errorBanner}</span>
+            </div>
+          )}
 
-          <div>
-            <label className="field-label">
-              Dietary Preference <span style={{ color: 'var(--coral)' }}>*</span>
-            </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              {DIET_OPTIONS.map((opt) => {
-                const selected = diet === opt.value
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setDiet(opt.value)}
-                    style={{
-                      textAlign: 'left',
-                      padding: '10px 12px',
-                      borderRadius: 12,
-                      border: selected
-                        ? '2px solid var(--sage-dark)'
-                        : '1px solid var(--border)',
-                      background: selected ? 'var(--sage-soft)' : 'var(--ivory)',
-                      color: 'var(--olive)',
-                      cursor: 'pointer',
-                      transition: 'all 0.16s ease',
-                    }}
+          {mode === 'profile' ? (
+            <form onSubmit={handleProfileSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+              <div>
+                <h2 style={{ fontSize: '1.25rem' }}>Personalize your dining profile</h2>
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+                  Quick setup — no password required.
+                </p>
+              </div>
+
+              <div className="form-row-2">
+                <div>
+                  <label className="field-label" htmlFor="onboarding-name">
+                    Full Name <span style={{ color: 'var(--danger)' }}>*</span>
+                  </label>
+                  <input
+                    id="onboarding-name"
+                    className="input"
+                    type="text"
+                    required
+                    placeholder="e.g., Aditya Raj"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="onboarding-email">
+                    Email <span style={{ fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <input
+                    id="onboarding-email"
+                    className="input"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="field-label">
+                  Dietary Preference <span style={{ color: 'var(--danger)' }}>*</span>
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  {DIET_OPTIONS.map((opt) => {
+                    const selected = diet === opt.value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setDiet(opt.value)}
+                        style={{
+                          textAlign: 'left',
+                          padding: '9px 11px',
+                          borderRadius: 12,
+                          border: selected
+                            ? '2px solid var(--green)'
+                            : '1px solid var(--border-strong)',
+                          background: selected ? 'var(--green-soft)' : 'var(--bg)',
+                          color: 'var(--text)',
+                          transition: 'all 0.16s ease',
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>{opt.label}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 1 }}>
+                          {opt.hint}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="field-label">
+                  Food Allergies <span style={{ fontWeight: 400 }}>(optional)</span>
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                  {ALLERGEN_OPTIONS.map((item) => {
+                    const active = allergens.includes(item)
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        className="pill"
+                        style={{
+                          padding: '5px 10px',
+                          border: active
+                            ? '1px solid var(--accent-strong)'
+                            : '1px solid var(--border-strong)',
+                          background: active ? 'var(--accent-soft)' : 'var(--bg)',
+                          color: active ? 'var(--accent-ink)' : 'var(--text-secondary)',
+                        }}
+                        onClick={() => toggleAllergen(item)}
+                      >
+                        {item.replace('_', ' ')}
+                      </button>
+                    )
+                  })}
+                </div>
+                <input
+                  className="input"
+                  type="text"
+                  placeholder="Other allergies (comma-separated, e.g., sesame)"
+                  value={customAllergy}
+                  onChange={(e) => setCustomAllergy(e.target.value)}
+                />
+              </div>
+
+              <div className="form-row-2">
+                <div>
+                  <label className="field-label" htmlFor="onboarding-budget">
+                    Meal Budget (₹)
+                  </label>
+                  <input
+                    id="onboarding-budget"
+                    className="input"
+                    type="number"
+                    min={50}
+                    max={100000}
+                    value={budgetInput}
+                    onChange={(e) => setBudgetInput(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="onboarding-city">
+                    City
+                  </label>
+                  <select
+                    id="onboarding-city"
+                    className="select"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
                   >
-                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{opt.label}</div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--olive-muted)', marginTop: 2 }}>
-                      {opt.hint}
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+                    {CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
-          <div>
-            <label className="field-label">
-              Food Allergies{' '}
-              <span style={{ color: 'var(--olive-muted)', fontWeight: 400 }}>(optional)</span>
-            </label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-              {ALLERGEN_OPTIONS.map((item) => {
-                const active = allergens.includes(item)
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    className={`pill ${active ? 'pill-coral' : 'pill-sage'}`}
-                    style={{
-                      border: active ? '1px solid var(--coral)' : '1px solid var(--border)',
-                      background: active ? 'var(--coral-soft)' : 'var(--ivory)',
-                      color: active ? '#C2573E' : 'var(--olive-muted)',
-                      cursor: 'pointer',
-                    }}
-                    onClick={() => toggleAllergen(item)}
-                  >
-                    {item.replace('_', ' ')}
-                  </button>
-                )
-              })}
-            </div>
-            <input
-              className="input"
-              type="text"
-              placeholder="Other allergies (comma-separated, e.g., sesame, mustard)"
-              value={customAllergy}
-              onChange={(e) => setCustomAllergy(e.target.value)}
-            />
-          </div>
+              <div>
+                <label className="field-label" htmlFor="onboarding-address">
+                  Delivery Address <span style={{ fontWeight: 400 }}>(optional)</span>
+                </label>
+                <input
+                  id="onboarding-address"
+                  className="input"
+                  type="text"
+                  placeholder="House/Flat no., street, landmark"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                />
+              </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div>
-              <label className="field-label" htmlFor="onboarding-budget">
-                Food Budget (₹){' '}
-                <span style={{ color: 'var(--olive-muted)', fontWeight: 400 }}>(optional)</span>
-              </label>
-              <input
-                id="onboarding-budget"
-                className="input"
-                type="number"
-                min={50}
-                max={100000}
-                placeholder="500"
-                value={budgetInput}
-                onChange={(e) => setBudgetInput(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="onboarding-city">
-                City
-              </label>
-              <select
-                id="onboarding-city"
-                className="select"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
+              <button
+                className="btn btn-primary btn-pill"
+                type="submit"
+                disabled={loading}
+                style={{ marginTop: 6, padding: '12px 18px', fontSize: '0.94rem' }}
               >
-                {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="field-label" htmlFor="onboarding-address">
-              Delivery Address{' '}
-              <span style={{ color: 'var(--olive-muted)', fontWeight: 400 }}>(optional)</span>
-            </label>
-            <input
-              id="onboarding-address"
-              className="input"
-              type="text"
-              placeholder="House/Flat no., street, landmark"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-            />
-          </div>
-
-          <button
-            className="btn btn-primary"
-            type="submit"
-            disabled={loading}
-            style={{ marginTop: 4, padding: '12px 18px', fontSize: '0.96rem' }}
-          >
-            {loading ? 'Creating your profile...' : 'Create My Profile'}
-          </button>
-        </form>
+                {loading ? 'Creating your profile...' : 'Start Ordering'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <h2 style={{ fontSize: '1.25rem' }}>Welcome back</h2>
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+                  Sign in with your registered email and password.
+                </p>
+              </div>
+              <div>
+                <label className="field-label" htmlFor="login-email">
+                  Email Address
+                </label>
+                <input
+                  id="login-email"
+                  className="input"
+                  type="email"
+                  required
+                  placeholder="you@example.com"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="login-password">
+                  Password
+                </label>
+                <input
+                  id="login-password"
+                  className="input"
+                  type="password"
+                  required
+                  placeholder="Enter your password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                />
+              </div>
+              <button
+                className="btn btn-primary btn-pill"
+                type="submit"
+                disabled={loading}
+                style={{ marginTop: 6, padding: '12px 18px', fontSize: '0.94rem' }}
+              >
+                {loading ? 'Signing in...' : 'Sign In'}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   )

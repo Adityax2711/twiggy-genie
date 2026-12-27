@@ -1,13 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Save } from 'lucide-react'
+import { LogOut, Save, ShieldCheck } from 'lucide-react'
 import { api } from '../api/client'
-import type { DietType, UserProfile } from '../types/api'
-import { CITIES } from '../utils/cuisineVisuals'
+import type { DietType, User, UserProfile } from '../types/api'
+import { CITIES, formatINR, getDietLabel } from '../utils/cuisineVisuals'
 
 interface ProfilePageProps {
   token: string
+  user: User | null
   profile: UserProfile | null
   onProfileUpdated: (profile: UserProfile) => void
+  onLogout: () => void
   notify: (msg: string, type?: 'success' | 'error') => void
 }
 
@@ -15,8 +17,10 @@ const ALLERGENS = ['peanut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish', 'tree
 
 export function ProfilePage({
   token,
+  user,
   profile,
   onProfileUpdated,
+  onLogout,
   notify,
 }: ProfilePageProps) {
   const [fullName, setFullName] = useState(profile?.full_name || '')
@@ -54,7 +58,7 @@ export function ProfilePage({
         default_budget: budget,
       })
       onProfileUpdated(updated)
-      notify('Profile preferences saved! Genie AI will use these immediately.')
+      notify('Preferences saved! Genie AI will use these immediately.')
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to update profile', 'error')
     } finally {
@@ -62,16 +66,57 @@ export function ProfilePage({
     }
   }
 
+  const initials = (profile?.full_name || user?.email || 'TG').slice(0, 2).toUpperCase()
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 640 }}>
-      <div>
-        <h1 style={{ fontSize: '1.45rem' }}>Dietary & Delivery Profile</h1>
-        <p style={{ fontSize: '0.88rem', color: 'var(--olive-muted)', marginTop: 4 }}>
-          Twiggy Genie uses these verified preferences to filter safe dishes and budget options.
-        </p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 680 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h1 style={{ fontSize: '1.5rem' }}>Profile & Dietary Preferences</h1>
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+            Your verified preferences power dish filters and Twiggy Genie safety guardrails.
+          </p>
+        </div>
+        <button className="btn btn-danger-soft btn-sm btn-pill" onClick={onLogout}>
+          <LogOut size={14} /> Sign Out
+        </button>
       </div>
 
-      <form className="card" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }} onSubmit={handleSave}>
+      {/* Summary Banner */}
+      <div
+        className="card"
+        style={{
+          padding: '16px 20px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 14,
+          flexWrap: 'wrap',
+          background: 'var(--accent-soft)',
+          borderColor: 'rgba(242, 169, 0, 0.35)',
+        }}
+      >
+        <div className="avatar-circle" style={{ width: 46, height: 46, fontSize: '1rem' }}>
+          {initials}
+        </div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.05rem' }}>
+            {profile?.full_name || 'Twiggy Diner'}
+          </div>
+          <div style={{ fontSize: '0.8rem', color: 'var(--accent-ink)' }}>
+            {user?.email || 'Guest profile'} · {profile?.city || city} · Budget{' '}
+            {formatINR(profile?.default_budget ?? budget)}
+          </div>
+        </div>
+        <span className="pill pill-green">
+          <ShieldCheck size={13} /> {getDietLabel(profile?.diet)}
+        </span>
+      </div>
+
+      <form
+        className="card"
+        style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 15 }}
+        onSubmit={handleSave}
+      >
         <div>
           <label className="field-label">Full Name</label>
           <input
@@ -82,7 +127,7 @@ export function ProfilePage({
           />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div className="form-row-2">
           <div>
             <label className="field-label">City</label>
             <select className="select" value={city} onChange={(e) => setCity(e.target.value)}>
@@ -100,10 +145,10 @@ export function ProfilePage({
               value={diet}
               onChange={(e) => setDiet(e.target.value as DietType)}
             >
-              <option value="veg">Veg</option>
+              <option value="veg">Vegetarian</option>
               <option value="jain">Jain</option>
               <option value="eggetarian">Eggetarian</option>
-              <option value="nonveg">Non-Veg</option>
+              <option value="nonveg">Non-Vegetarian</option>
             </select>
           </div>
         </div>
@@ -119,12 +164,12 @@ export function ProfilePage({
         </div>
 
         <div>
-          <label className="field-label">Default Budget (INR)</label>
+          <label className="field-label">Default Meal Budget (INR)</label>
           <input
             className="input"
             type="number"
-            min={100}
-            max={10000}
+            min={50}
+            max={100000}
             value={budget}
             onChange={(e) => setBudget(Number(e.target.value) || 500)}
           />
@@ -142,20 +187,27 @@ export function ProfilePage({
                   className="pill"
                   style={{
                     padding: '6px 12px',
-                    border: active ? '1px solid var(--coral)' : '1px solid var(--border-strong)',
-                    background: active ? 'var(--coral-soft)' : 'var(--ivory)',
-                    color: active ? '#C2573E' : 'var(--olive-muted)',
+                    border: active
+                      ? '1.5px solid var(--accent-strong)'
+                      : '1px solid var(--border-strong)',
+                    background: active ? 'var(--accent-soft)' : 'var(--bg)',
+                    color: active ? 'var(--accent-ink)' : 'var(--text-secondary)',
                   }}
                   onClick={() => toggleAllergen(a)}
                 >
-                  {a}
+                  {a.replace('_', ' ')}
                 </button>
               )
             })}
           </div>
         </div>
 
-        <button className="btn btn-primary" type="submit" disabled={saving} style={{ alignSelf: 'flex-start' }}>
+        <button
+          className="btn btn-primary btn-pill"
+          type="submit"
+          disabled={saving}
+          style={{ alignSelf: 'flex-start', padding: '11px 20px' }}
+        >
           <Save size={15} /> {saving ? 'Saving...' : 'Save Preferences'}
         </button>
       </form>

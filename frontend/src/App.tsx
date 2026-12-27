@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   Compass,
-  LayoutDashboard,
-  LogOut,
-  Menu,
+  Home,
+  MapPin,
   Package,
+  Search,
   ShoppingBag,
   Sparkles,
   User as UserIcon,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { api } from './api/client'
 import { CartPanel } from './components/CartPanel'
+import { GenieAssistantDrawer } from './components/GenieAssistantDrawer'
 import { ToastHost, type ToastItem } from './components/ToastHost'
 import { AuthPage } from './pages/AuthPage'
 import { ChatPage } from './pages/ChatPage'
@@ -20,8 +21,9 @@ import { OrdersPage } from './pages/OrdersPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RestaurantsPage } from './pages/RestaurantsPage'
 import type { Cart, Order, Restaurant, User, UserProfile } from './types/api'
+import { CITIES } from './utils/cuisineVisuals'
 
-type TabKey = 'dashboard' | 'chat' | 'restaurants' | 'orders' | 'profile'
+type TabKey = 'dashboard' | 'restaurants' | 'orders' | 'chat' | 'profile'
 
 const TOKEN_STORAGE_KEY = 'twiggy_genie_token'
 
@@ -32,17 +34,20 @@ export function App() {
   const [tab, setTab] = useState<TabKey>('dashboard')
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [activeCity, setActiveCity] = useState<string>('Bengaluru')
   const [cart, setCart] = useState<Cart | null>(null)
   const [orders, setOrders] = useState<Order[]>([])
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [loadingRestaurants, setLoadingRestaurants] = useState(false)
 
+  const [globalSearch, setGlobalSearch] = useState('')
   const [selectedCuisine, setSelectedCuisine] = useState<string | null>(null)
+  const [selectedQuery, setSelectedQuery] = useState<string | null>(null)
   const [selectedRestaurant, setSelectedRestaurant] = useState<Restaurant | null>(null)
   const [pendingChatPrompt, setPendingChatPrompt] = useState<string | null>(null)
 
-  const [sidebarOpen, setSidebarOpen] = useState(false)
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
+  const [assistantOpen, setAssistantOpen] = useState(false)
   const [toasts, setToasts] = useState<ToastItem[]>([])
 
   const notify = useCallback((message: string, type: 'success' | 'error' = 'success') => {
@@ -60,6 +65,8 @@ export function App() {
     setProfile(null)
     setCart(null)
     setOrders([])
+    setAssistantOpen(false)
+    setCartDrawerOpen(false)
   }, [])
 
   const refreshCartAndOrders = useCallback(async () => {
@@ -69,7 +76,7 @@ export function App() {
       setCart(c)
       setOrders(o.items)
     } catch {
-      // ignore transient sync error
+      // ignore transient sync errors
     }
   }, [token])
 
@@ -88,6 +95,7 @@ export function App() {
         if (cancelled) return
         setUser(u)
         setProfile(p)
+        setActiveCity(p.city || 'Bengaluru')
         setCart(c)
         setOrders(o.items)
         setRestaurants(r.items)
@@ -112,6 +120,22 @@ export function App() {
     setTab('dashboard')
   }
 
+  const handleGlobalSearchSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    setSelectedCuisine(null)
+    setSelectedRestaurant(null)
+    setSelectedQuery(globalSearch.trim())
+    setTab('restaurants')
+  }
+
+  const openSearchFromDashboard = (query: string) => {
+    setGlobalSearch(query)
+    setSelectedCuisine(null)
+    setSelectedRestaurant(null)
+    setSelectedQuery(query)
+    setTab('restaurants')
+  }
+
   if (!token) {
     return (
       <>
@@ -121,180 +145,208 @@ export function App() {
     )
   }
 
-  const navItems: { key: TabKey; label: string; icon: typeof LayoutDashboard; badge?: number; ai?: boolean }[] = [
-    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { key: 'chat', label: 'Genie AI Chat', icon: Sparkles, ai: true },
-    { key: 'restaurants', label: 'Restaurants', icon: Compass },
-    { key: 'orders', label: 'Order Tracking', icon: Package, badge: orders.length || undefined },
-    { key: 'profile', label: 'Profile & Diet', icon: UserIcon },
-  ]
-
   const initials = (profile?.full_name || user?.email || 'TG').slice(0, 2).toUpperCase()
+  const activeOrdersCount = orders.filter(
+    (o) => o.status !== 'delivered' && o.status !== 'cancelled',
+  ).length
 
   return (
     <>
-      <div className="mobile-topbar">
-        <button className="btn btn-ghost btn-sm" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
-          <Menu size={18} />
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <UtensilsCrossed size={18} color="var(--sage-dark)" />
-          <strong style={{ fontFamily: 'var(--font-display)' }}>Twiggy Genie</strong>
-        </div>
-        <button
-          className="btn btn-primary btn-sm"
-          onClick={() => setCartDrawerOpen(true)}
-          aria-label="Open cart"
-        >
-          <ShoppingBag size={15} /> {cart?.item_count ?? 0}
-        </button>
-      </div>
-
       <div
-        className={`drawer-backdrop ${sidebarOpen || cartDrawerOpen ? 'open' : ''}`}
-        onClick={() => {
-          setSidebarOpen(false)
-          setCartDrawerOpen(false)
-        }}
+        className={`drawer-backdrop ${cartDrawerOpen ? 'open' : ''}`}
+        onClick={() => setCartDrawerOpen(false)}
       />
 
       <div className="app-shell">
-        {/* Left Sidebar */}
-        <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
-          <div className="brand-lockup">
-            <div className="brand-mark">
-              <UtensilsCrossed size={20} />
-            </div>
-            <div>
-              <div className="brand-title">Twiggy Genie</div>
-              <div className="brand-subtitle">Smart Food Dashboard</div>
-            </div>
-          </div>
-
-          <nav className="nav-list">
-            {navItems.map((item) => {
-              const Icon = item.icon
-              const isActive = tab === item.key
-              const activeClass = isActive ? (item.ai ? 'active-ai' : 'active') : ''
-              return (
-                <button
-                  key={item.key}
-                  className={`nav-item ${activeClass}`}
-                  onClick={() => {
-                    setTab(item.key)
-                    setSidebarOpen(false)
-                  }}
-                >
-                  <Icon size={18} />
-                  <span>{item.label}</span>
-                  {item.badge ? <span className="nav-badge">{item.badge}</span> : null}
-                </button>
-              )
-            })}
-          </nav>
-
-          <div className="sidebar-profile-card">
-            <div className="sidebar-profile-row">
-              <div className="avatar-circle">{initials}</div>
-              <div style={{ minWidth: 0 }}>
-                <div
-                  style={{
-                    fontWeight: 700,
-                    fontSize: '0.86rem',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {profile?.full_name || 'Twiggy Diner'}
-                </div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--olive-muted)' }}>
-                  {profile?.city || 'Bengaluru'} · {profile?.diet?.toUpperCase() || 'VEG'}
-                </div>
-              </div>
-            </div>
+        <div className="app-main-column">
+          {/* A. Top Navigation Bar */}
+          <header className="topbar">
             <button
-              className="btn btn-ghost btn-sm"
-              style={{ width: '100%' }}
-              onClick={handleLogout}
+              className="brand-btn"
+              onClick={() => setTab('dashboard')}
+              aria-label="Go to Twiggy Genie home"
             >
-              <LogOut size={14} /> Sign Out
+              <div className="brand-mark">
+                <UtensilsCrossed size={20} />
+              </div>
+              <div>
+                <div className="brand-title">Twiggy Genie</div>
+                <div className="brand-subtitle">Fresh AI Food Ordering</div>
+              </div>
             </button>
-          </div>
-        </aside>
 
-        {/* Main Workspace */}
-        <main className="main-stage">
-          {tab === 'dashboard' && (
-            <DashboardPage
-              profile={profile}
-              restaurants={restaurants}
-              loadingRestaurants={loadingRestaurants}
-              cart={cart}
-              orders={orders}
-              onOpenCuisine={(c) => {
-                setSelectedCuisine(c)
-                setSelectedRestaurant(null)
-                setTab('restaurants')
-              }}
-              onOpenRestaurant={(r) => {
-                setSelectedRestaurant(r)
-                setTab('restaurants')
-              }}
-              onLaunchChatPrompt={(prompt) => {
-                setPendingChatPrompt(prompt)
-                setTab('chat')
-              }}
-              onNavigate={(next) => setTab(next)}
-            />
-          )}
+            <div className="location-picker" title="Select city">
+              <MapPin size={15} color="var(--accent-strong)" />
+              <select
+                className="location-select"
+                aria-label="Delivery city"
+                value={activeCity}
+                onChange={(e) => setActiveCity(e.target.value)}
+              >
+                <option value="">All Cities</option>
+                {CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {tab === 'chat' && (
-            <ChatPage
-              token={token}
-              profile={profile}
-              initialPrompt={pendingChatPrompt}
-              onConsumeInitialPrompt={() => setPendingChatPrompt(null)}
-              onSyncCommerceState={refreshCartAndOrders}
-              notify={notify}
-            />
-          )}
+            <form className="topbar-search" onSubmit={handleGlobalSearchSubmit}>
+              <Search size={15} className="topbar-search-icon" />
+              <input
+                className="topbar-search-input"
+                placeholder="Search restaurants or cuisines..."
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+              />
+            </form>
 
-          {tab === 'restaurants' && (
-            <RestaurantsPage
-              token={token}
-              defaultCity={profile?.city || ''}
-              initialCuisine={selectedCuisine}
-              initialRestaurant={selectedRestaurant}
-              onClearInitialSelection={() => {
-                setSelectedCuisine(null)
-                setSelectedRestaurant(null)
-              }}
-              onCartUpdated={setCart}
-              notify={notify}
-            />
-          )}
+            <nav className="topbar-nav" aria-label="Main navigation">
+              <button
+                className={`top-nav-link ${tab === 'dashboard' ? 'active' : ''}`}
+                onClick={() => setTab('dashboard')}
+              >
+                <Home size={15} /> Discover
+              </button>
+              <button
+                className={`top-nav-link ${tab === 'restaurants' ? 'active' : ''}`}
+                onClick={() => setTab('restaurants')}
+              >
+                <Compass size={15} /> Kitchens
+              </button>
+              <button
+                className={`top-nav-link ${tab === 'orders' ? 'active' : ''}`}
+                onClick={() => setTab('orders')}
+              >
+                <Package size={15} /> Orders
+                {activeOrdersCount > 0 && (
+                  <span className="nav-count-dot">{activeOrdersCount}</span>
+                )}
+              </button>
+              <button
+                className={`top-nav-link ${tab === 'chat' ? 'active' : ''}`}
+                onClick={() => {
+                  setAssistantOpen(false)
+                  setTab('chat')
+                }}
+              >
+                <Sparkles size={15} /> Genie AI
+              </button>
+            </nav>
 
-          {tab === 'orders' && (
-            <OrdersPage
-              token={token}
-              orders={orders}
-              onRefreshOrders={refreshCartAndOrders}
-              notify={notify}
-            />
-          )}
+            <div className="topbar-actions">
+              <button
+                className="cart-trigger-btn"
+                onClick={() => setCartDrawerOpen(true)}
+                aria-label={`Open cart with ${cart?.item_count ?? 0} items`}
+              >
+                <ShoppingBag size={15} />
+                <span>{cart?.item_count ?? 0}</span>
+              </button>
 
-          {tab === 'profile' && (
-            <ProfilePage
-              token={token}
-              profile={profile}
-              onProfileUpdated={setProfile}
-              notify={notify}
-            />
-          )}
-        </main>
+              <button
+                className="profile-chip-btn"
+                onClick={() => setTab('profile')}
+                aria-label="Open profile and preferences"
+              >
+                <span className="avatar-circle">{initials}</span>
+                <span className="profile-chip-label">
+                  {profile?.full_name?.split(' ')[0] || 'Profile'}
+                </span>
+              </button>
+            </div>
+          </header>
 
-        {/* Right Live Cart Panel / Drawer */}
+          {/* Main Content Workspace */}
+          <main className="main-stage">
+            {tab === 'dashboard' && (
+              <DashboardPage
+                token={token}
+                profile={profile}
+                activeCity={activeCity}
+                restaurants={restaurants}
+                loadingRestaurants={loadingRestaurants}
+                cart={cart}
+                orders={orders}
+                onOpenCuisine={(c) => {
+                  setSelectedCuisine(c)
+                  setSelectedQuery(null)
+                  setSelectedRestaurant(null)
+                  setTab('restaurants')
+                }}
+                onOpenRestaurant={(r) => {
+                  setSelectedRestaurant(r)
+                  setSelectedQuery(null)
+                  setTab('restaurants')
+                }}
+                onSearchSubmit={openSearchFromDashboard}
+                onLaunchChatPrompt={(prompt) => {
+                  setPendingChatPrompt(prompt)
+                  setAssistantOpen(false)
+                  setTab('chat')
+                }}
+                onCartUpdated={setCart}
+                onNavigate={(next) => setTab(next)}
+                notify={notify}
+              />
+            )}
+
+            {tab === 'restaurants' && (
+              <RestaurantsPage
+                token={token}
+                defaultCity={activeCity}
+                initialCuisine={selectedCuisine}
+                initialQuery={selectedQuery}
+                initialRestaurant={selectedRestaurant}
+                onClearInitialSelection={() => {
+                  setSelectedCuisine(null)
+                  setSelectedQuery(null)
+                  setSelectedRestaurant(null)
+                }}
+                onCartUpdated={setCart}
+                notify={notify}
+              />
+            )}
+
+            {tab === 'orders' && (
+              <OrdersPage
+                token={token}
+                orders={orders}
+                restaurants={restaurants}
+                onRefreshOrders={refreshCartAndOrders}
+                notify={notify}
+              />
+            )}
+
+            {tab === 'chat' && (
+              <ChatPage
+                token={token}
+                profile={profile}
+                initialPrompt={pendingChatPrompt}
+                onConsumeInitialPrompt={() => setPendingChatPrompt(null)}
+                onSyncCommerceState={refreshCartAndOrders}
+                notify={notify}
+              />
+            )}
+
+            {tab === 'profile' && (
+              <ProfilePage
+                token={token}
+                user={user}
+                profile={profile}
+                onProfileUpdated={(updated) => {
+                  setProfile(updated)
+                  if (updated.city) setActiveCity(updated.city)
+                }}
+                onLogout={handleLogout}
+                notify={notify}
+              />
+            )}
+          </main>
+        </div>
+
+        {/* Right Persistent Cart Panel (Desktop) / Bottom Sheet Drawer (Mobile) */}
         <CartPanel
           token={token}
           cart={cart}
@@ -308,6 +360,61 @@ export function App() {
           notify={notify}
         />
       </div>
+
+      {/* Floating AI Assistant Drawer (available on every non-chat screen) */}
+      {tab !== 'chat' && (
+        <GenieAssistantDrawer
+          token={token}
+          profile={profile}
+          open={assistantOpen}
+          onOpenChange={setAssistantOpen}
+          onExpandFullChat={() => setTab('chat')}
+          onSyncCommerceState={refreshCartAndOrders}
+          notify={notify}
+        />
+      )}
+
+      {/* Mobile / Tablet Bottom Navigation Bar */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        <button
+          className={`mobile-nav-btn ${tab === 'dashboard' ? 'active' : ''}`}
+          onClick={() => setTab('dashboard')}
+        >
+          <Home size={19} />
+          <span>Home</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${tab === 'restaurants' ? 'active' : ''}`}
+          onClick={() => setTab('restaurants')}
+        >
+          <Compass size={19} />
+          <span>Kitchens</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${tab === 'chat' ? 'active' : ''}`}
+          onClick={() => {
+            setAssistantOpen(false)
+            setTab('chat')
+          }}
+        >
+          <Sparkles size={19} />
+          <span>Genie AI</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${tab === 'orders' ? 'active' : ''}`}
+          onClick={() => setTab('orders')}
+        >
+          <Package size={19} />
+          <span>Orders</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${tab === 'profile' ? 'active' : ''}`}
+          onClick={() => setTab('profile')}
+        >
+          <UserIcon size={19} />
+          <span>Profile</span>
+        </button>
+      </nav>
 
       <ToastHost toasts={toasts} />
     </>

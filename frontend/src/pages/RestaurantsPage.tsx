@@ -1,20 +1,21 @@
 import { useEffect, useState } from 'react'
-import {
-  ArrowLeft,
-  Clock,
-  Flame,
-  Plus,
-  Search,
-  Star,
-} from 'lucide-react'
+import { ArrowLeft, Clock, Flame, Plus, Search, Star } from 'lucide-react'
 import { api } from '../api/client'
+import { FoodImage } from '../components/FoodImage'
 import type { Cart, Dish, Restaurant } from '../types/api'
-import { CITIES, CUISINES, formatINR, getCuisineMeta } from '../utils/cuisineVisuals'
+import {
+  CITIES,
+  CUISINES,
+  formatINR,
+  getCuisineMeta,
+  getDishImage,
+} from '../utils/cuisineVisuals'
 
 interface RestaurantsPageProps {
   token: string
   defaultCity: string
   initialCuisine: string | null
+  initialQuery: string | null
   initialRestaurant: Restaurant | null
   onClearInitialSelection: () => void
   onCartUpdated: (cart: Cart) => void
@@ -25,6 +26,7 @@ export function RestaurantsPage({
   token,
   defaultCity,
   initialCuisine,
+  initialQuery,
   initialRestaurant,
   onClearInitialSelection,
   onCartUpdated,
@@ -32,7 +34,7 @@ export function RestaurantsPage({
 }: RestaurantsPageProps) {
   const [city, setCity] = useState(defaultCity || '')
   const [cuisine, setCuisine] = useState(initialCuisine || '')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery || '')
   const [openOnly, setOpenOnly] = useState(true)
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [loading, setLoading] = useState(true)
@@ -42,7 +44,12 @@ export function RestaurantsPage({
   const [loadingMenu, setLoadingMenu] = useState(false)
   const [vegFilter, setVegFilter] = useState('')
   const [jainOnly, setJainOnly] = useState(false)
+  const [menuQuery, setMenuQuery] = useState('')
   const [addingDishId, setAddingDishId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setCity(defaultCity || '')
+  }, [defaultCity])
 
   useEffect(() => {
     if (initialCuisine !== null) {
@@ -51,6 +58,14 @@ export function RestaurantsPage({
       onClearInitialSelection()
     }
   }, [initialCuisine])
+
+  useEffect(() => {
+    if (initialQuery !== null) {
+      setQuery(initialQuery)
+      setSelected(null)
+      onClearInitialSelection()
+    }
+  }, [initialQuery])
 
   useEffect(() => {
     if (initialRestaurant !== null) {
@@ -74,7 +89,9 @@ export function RestaurantsPage({
         if (!cancelled) setRestaurants(res.items)
       })
       .catch((err) => {
-        if (!cancelled) notify(err instanceof Error ? err.message : 'Failed to load restaurants', 'error')
+        if (!cancelled) {
+          notify(err instanceof Error ? err.message : 'Failed to load restaurants', 'error')
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -92,12 +109,15 @@ export function RestaurantsPage({
       .getRestaurantMenu(selected.id, {
         veg_type: vegFilter || undefined,
         jain_friendly: jainOnly || undefined,
+        q: menuQuery.trim() || undefined,
       })
       .then((res) => {
         if (!cancelled) setMenu(res.items)
       })
       .catch((err) => {
-        if (!cancelled) notify(err instanceof Error ? err.message : 'Failed to load menu', 'error')
+        if (!cancelled) {
+          notify(err instanceof Error ? err.message : 'Failed to load menu', 'error')
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingMenu(false)
@@ -105,7 +125,7 @@ export function RestaurantsPage({
     return () => {
       cancelled = true
     }
-  }, [selected?.id, vegFilter, jainOnly])
+  }, [selected?.id, vegFilter, jainOnly, menuQuery])
 
   const handleAddToCart = async (dish: Dish) => {
     setAddingDishId(dish.id)
@@ -126,151 +146,196 @@ export function RestaurantsPage({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm btn-pill"
             onClick={() => {
               setSelected(null)
               setVegFilter('')
               setJainOnly(false)
+              setMenuQuery('')
             }}
           >
             <ArrowLeft size={15} /> All Restaurants
           </button>
         </div>
 
-        <div className="card" style={{ overflow: 'hidden' }}>
-          <div style={{ height: 165, position: 'relative' }}>
-            <img
+        <div className="card" style={{ overflow: 'hidden', borderRadius: 'var(--radius-lg)' }}>
+          <div style={{ height: 185, position: 'relative', overflow: 'hidden', background: 'var(--bg-warm)' }} className="restaurant-cover">
+            <FoodImage
               src={meta.image}
               alt={selected.name}
-              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              loading="eager"
             />
             <div className="restaurant-cover-badges">
-              <span className="pill" style={{ background: 'var(--white)', color: 'var(--olive)' }}>
-                {meta.emoji} {selected.cuisine} · {selected.city}
+              <span className="pill" style={{ background: 'rgba(255,255,255,0.96)', color: 'var(--text)' }}>
+                {selected.cuisine} · {selected.city}
               </span>
-              <span className={`pill ${selected.is_open ? 'pill-sage' : 'pill-danger'}`}>
+              <span className={`pill ${selected.is_open ? 'pill-green' : 'pill-danger'}`}>
                 {selected.is_open ? 'Open Now' : 'Currently Closed'}
               </span>
             </div>
           </div>
-          <div style={{ padding: '18px 20px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div
+            style={{
+              padding: '18px 22px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12,
+            }}
+          >
             <div>
-              <h1 style={{ fontSize: '1.45rem' }}>{selected.name}</h1>
-              <p style={{ fontSize: '0.86rem', color: 'var(--olive-muted)', marginTop: 4 }}>
-                {selected.open_hours} · {'₹'.repeat(selected.price_band)} · ID: {selected.id}
+              <h1 style={{ fontSize: '1.48rem' }}>{selected.name}</h1>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                {selected.open_hours} · {'₹'.repeat(selected.price_band)} · Kitchen {selected.id}
               </p>
+              {selected.description && (
+                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: 6, maxWidth: 620 }}>
+                  {selected.description}
+                </p>
+              )}
             </div>
-            <span className="pill pill-butter" style={{ height: 'fit-content', fontSize: '0.86rem' }}>
+            <span className="pill pill-accent" style={{ height: 'fit-content', fontSize: '0.88rem', padding: '6px 12px' }}>
               <Star size={14} fill="currentColor" /> {selected.rating.toFixed(1)}
             </span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          {[
-            { label: 'All Dishes', value: '' },
-            { label: 'Veg', value: 'veg' },
-            { label: 'Egg', value: 'egg' },
-            { label: 'Non-Veg', value: 'nonveg' },
-          ].map((opt) => (
+        {/* Menu Search & Dietary Filters */}
+        <div
+          className="card"
+          style={{
+            padding: 12,
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            {[
+              { label: 'All Dishes', value: '' },
+              { label: 'Veg', value: 'veg' },
+              { label: 'Egg', value: 'egg' },
+              { label: 'Non-Veg', value: 'nonveg' },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                className={`btn btn-sm btn-pill ${vegFilter === opt.value ? 'btn-accent' : 'btn-ghost'}`}
+                onClick={() => setVegFilter(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
             <button
-              key={opt.label}
-              className={`btn btn-sm ${vegFilter === opt.value ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setVegFilter(opt.value)}
+              className={`btn btn-sm btn-pill ${jainOnly ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setJainOnly((v) => !v)}
             >
-              {opt.label}
+              Jain Friendly
             </button>
-          ))}
-          <button
-            className={`btn btn-sm ${jainOnly ? 'btn-coral' : 'btn-ghost'}`}
-            onClick={() => setJainOnly((v) => !v)}
-          >
-            Jain Friendly Only
-          </button>
+          </div>
+
+          <div style={{ position: 'relative', minWidth: 200, flex: '0 1 260px' }}>
+            <Search
+              size={15}
+              style={{
+                position: 'absolute',
+                left: 11,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-secondary)',
+              }}
+            />
+            <input
+              className="input"
+              style={{ padding: '7px 12px 7px 34px', fontSize: '0.84rem', borderRadius: 999 }}
+              placeholder="Search dishes in menu..."
+              value={menuQuery}
+              onChange={(e) => setMenuQuery(e.target.value)}
+            />
+          </div>
         </div>
 
         {loadingMenu ? (
           <div className="dish-grid">
             {[1, 2, 3, 4].map((n) => (
-              <div key={n} className="card" style={{ padding: 16 }}>
-                <div className="skeleton" style={{ height: 18, width: '65%', marginBottom: 10 }} />
-                <div className="skeleton" style={{ height: 14, width: '40%' }} />
+              <div key={n} className="card" style={{ padding: 14 }}>
+                <div className="skeleton" style={{ height: 74, width: '100%', marginBottom: 10 }} />
+                <div className="skeleton" style={{ height: 18, width: '55%' }} />
               </div>
             ))}
           </div>
         ) : menu.length === 0 ? (
-          <div className="card" style={{ padding: 28, textAlign: 'center', color: 'var(--olive-muted)' }}>
-            No dishes match the selected dietary filters.
+          <div className="card" style={{ padding: 28, textAlign: 'center', color: 'var(--text-secondary)' }}>
+            No dishes match the selected filters.
           </div>
         ) : (
           <div className="dish-grid">
-            {menu.map((dish) => {
-              const dotColor =
-                dish.veg_type === 'veg'
-                  ? '#4F8A5B'
-                  : dish.veg_type === 'egg'
-                    ? '#C58B16'
-                    : '#C2573E'
-              return (
-                <div key={dish.id} className="card card-lift dish-card">
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="diet-dot" style={{ color: dotColor }} title={dish.veg_type} />
-                        <h3 style={{ fontSize: '0.96rem' }}>{dish.name}</h3>
-                      </div>
-                      <span className="pill pill-butter">
-                        <Star size={11} fill="currentColor" /> {dish.rating.toFixed(1)}
+            {menu.map((dish) => (
+              <article key={dish.id} className="card card-lift dish-card">
+                <div className="dish-card-top">
+                  <div className="dish-thumb-square">
+                    <FoodImage
+                      src={getDishImage(dish.name, selected.cuisine)}
+                      alt={dish.name}
+                    />
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span className={`diet-dot ${dish.veg_type}`} title={`Verified: ${dish.veg_type}`} />
+                      <span className="pill pill-accent" style={{ padding: '2px 7px', fontSize: '0.7rem' }}>
+                        <Star size={10} fill="currentColor" /> {dish.rating.toFixed(1)}
                       </span>
                     </div>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {dish.jain_friendly && <span className="pill pill-sage">Jain Friendly</span>}
-                      <span className="pill pill-coral">
-                        <Flame size={11} /> Spice {dish.spice_level}/5
+                    <h3 style={{ fontSize: '0.94rem', lineHeight: 1.25 }}>{dish.name}</h3>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {dish.jain_friendly && (
+                        <span className="pill pill-green" style={{ padding: '2px 7px', fontSize: '0.68rem' }}>
+                          Jain
+                        </span>
+                      )}
+                      <span className="pill pill-neutral" style={{ padding: '2px 7px', fontSize: '0.68rem' }}>
+                        <Flame size={10} /> Spice {dish.spice_level}/5
                       </span>
-                      <span className="pill" style={{ background: 'var(--ivory)', color: 'var(--olive-muted)' }}>
-                        <Clock size={11} /> {dish.prep_minutes}m
+                      <span className="pill pill-neutral" style={{ padding: '2px 7px', fontSize: '0.68rem' }}>
+                        <Clock size={10} /> {dish.prep_minutes}m
                       </span>
                     </div>
-
                     {dish.allergens.length > 0 && (
-                      <div style={{ fontSize: '0.74rem', color: '#B24B34' }}>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--nonveg)', fontWeight: 600 }}>
                         Allergens: {dish.allergens.join(', ')}
                       </div>
                     )}
                   </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      paddingTop: 10,
-                      borderTop: '1px solid var(--border)',
-                    }}
-                  >
-                    <strong style={{ fontSize: '1.05rem', fontFamily: 'var(--font-display)' }}>
-                      {formatINR(dish.price)}
-                    </strong>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      disabled={!selected.is_open || !dish.is_available || addingDishId === dish.id}
-                      onClick={() => handleAddToCart(dish)}
-                    >
-                      <Plus size={14} />
-                      {!selected.is_open
-                        ? 'Closed'
-                        : !dish.is_available
-                          ? 'Out of Stock'
-                          : addingDishId === dish.id
-                            ? 'Adding...'
-                            : 'Add'}
-                    </button>
-                  </div>
                 </div>
-              )
-            })}
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingTop: 10,
+                    borderTop: '1px dashed var(--border-strong)',
+                  }}
+                >
+                  <strong className="price-tag">{formatINR(dish.price)}</strong>
+                  <button
+                    className="add-round-btn"
+                    disabled={!selected.is_open || !dish.is_available || addingDishId === dish.id}
+                    onClick={() => handleAddToCart(dish)}
+                  >
+                    <Plus size={14} />
+                    {!selected.is_open
+                      ? 'Closed'
+                      : !dish.is_available
+                        ? 'Unavailable'
+                        : addingDishId === dish.id
+                          ? 'Adding...'
+                          : 'Add'}
+                  </button>
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </div>
@@ -280,23 +345,14 @@ export function RestaurantsPage({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div>
-        <h1 style={{ fontSize: '1.45rem' }}>Discover Restaurants</h1>
-        <p style={{ fontSize: '0.88rem', color: 'var(--olive-muted)', marginTop: 4 }}>
-          Explore all 120 kitchens across 6 cities with live menu availability and dietary labels.
+        <h1 style={{ fontSize: '1.5rem' }}>Discover Restaurants</h1>
+        <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+          Explore partner kitchens with live menu availability, ratings, and verified dietary labels.
         </p>
       </div>
 
       {/* Filters */}
-      <div
-        className="card"
-        style={{
-          padding: 14,
-          display: 'grid',
-          gridTemplateColumns: 'minmax(180px, 1.5fr) 150px 160px auto',
-          gap: 10,
-          alignItems: 'center',
-        }}
-      >
+      <div className="card filter-bar">
         <div style={{ position: 'relative' }}>
           <Search
             size={16}
@@ -305,7 +361,7 @@ export function RestaurantsPage({
               left: 12,
               top: '50%',
               transform: 'translateY(-50%)',
-              color: 'var(--olive-subtle)',
+              color: 'var(--text-secondary)',
             }}
           />
           <input
@@ -336,7 +392,7 @@ export function RestaurantsPage({
         </select>
 
         <button
-          className={`btn btn-sm ${openOnly ? 'btn-primary' : 'btn-ghost'}`}
+          className={`btn btn-sm btn-pill ${openOnly ? 'btn-accent' : 'btn-ghost'}`}
           onClick={() => setOpenOnly((v) => !v)}
         >
           {openOnly ? 'Open Only ✓' : 'Include Closed'}
@@ -347,14 +403,14 @@ export function RestaurantsPage({
         <div className="restaurant-grid">
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <div key={n} className="card" style={{ padding: 14 }}>
-              <div className="skeleton" style={{ height: 118, marginBottom: 12 }} />
+              <div className="skeleton" style={{ height: 126, marginBottom: 12 }} />
               <div className="skeleton" style={{ height: 18, width: '70%', marginBottom: 8 }} />
               <div className="skeleton" style={{ height: 14, width: '45%' }} />
             </div>
           ))}
         </div>
       ) : restaurants.length === 0 ? (
-        <div className="card" style={{ padding: 32, textAlign: 'center', color: 'var(--olive-muted)' }}>
+        <div className="card" style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary)' }}>
           No restaurants matched your filters. Try clearing the search query or selecting All Cities.
         </div>
       ) : (
@@ -362,19 +418,19 @@ export function RestaurantsPage({
           {restaurants.map((r) => {
             const meta = getCuisineMeta(r.cuisine)
             return (
-              <div
+              <article
                 key={r.id}
                 className="card card-lift restaurant-card"
                 style={{ cursor: 'pointer', opacity: r.is_open ? 1 : 0.78 }}
                 onClick={() => setSelected(r)}
               >
                 <div className="restaurant-cover">
-                  <img src={meta.image} alt={r.name} loading="lazy" />
+                  <FoodImage src={meta.image} alt={r.name} />
                   <div className="restaurant-cover-badges">
-                    <span className="pill" style={{ background: 'var(--white)', color: 'var(--olive)' }}>
-                      {meta.emoji} {r.cuisine}
+                    <span className="pill" style={{ background: 'rgba(255,255,255,0.96)', color: 'var(--text)' }}>
+                      {r.cuisine}
                     </span>
-                    <span className={`pill ${r.is_open ? 'pill-sage' : 'pill-danger'}`}>
+                    <span className={`pill ${r.is_open ? 'pill-green' : 'pill-danger'}`}>
                       {r.is_open ? 'Open' : 'Closed'}
                     </span>
                   </div>
@@ -382,27 +438,31 @@ export function RestaurantsPage({
                 <div className="restaurant-body">
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                     <h3 style={{ fontSize: '0.98rem' }}>{r.name}</h3>
-                    <span className="pill pill-butter">
-                      <Star size={12} fill="currentColor" /> {r.rating.toFixed(1)}
+                    <span className="pill pill-accent">
+                      <Star size={11} fill="currentColor" /> {r.rating.toFixed(1)}
                     </span>
                   </div>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--olive-muted)' }}>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                     {r.city} · {'₹'.repeat(r.price_band)} · {r.id}
                   </p>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      fontSize: '0.76rem',
-                      color: 'var(--olive-subtle)',
-                      marginTop: 'auto',
-                    }}
-                  >
-                    <Clock size={12} /> {r.open_hours}
+                  <div className="restaurant-footer">
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        fontSize: '0.76rem',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <Clock size={12} /> {r.open_hours}
+                    </span>
+                    <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--green-dark)' }}>
+                      View Menu →
+                    </span>
                   </div>
                 </div>
-              </div>
+              </article>
             )
           })}
         </div>

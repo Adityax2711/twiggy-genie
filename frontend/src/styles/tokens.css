@@ -1,45 +1,75 @@
 :root {
-  /* Core Brand Palette */
-  --ivory: #fff9f0;
-  --ivory-deep: #f7efe2;
-  --white: #ffffff;
-  --sage: #789b76;
-  --sage-dark: #5f825d;
-  --sage-soft: #eef4ed;
-  --coral: #f28b72;
-  --coral-soft: #fef0ec;
-  --butter: #f5d878;
-  --butter-soft: #fef8e4;
-  --lavender: #c9b9e8;
-  --lavender-deep: #8b73bd;
-  --lavender-soft: #f3effb;
-  --olive: #344638;
-  --olive-muted: #5f7063;
-  --olive-subtle: #8b998e;
+  /* Twiggy Genie Warm Cream Food-Commerce Palette */
+  --bg: #fffdf6;
+  --bg-warm: #f8f3e6;
+  --surface: #ffffff;
+  --surface-subtle: #fcfaf2;
 
-  /* Surfaces & Borders */
-  --border: #ede3d4;
-  --border-strong: #dfd2be;
-  --shadow-sm: 0 2px 8px rgba(52, 70, 56, 0.05);
-  --shadow-md: 0 8px 24px rgba(52, 70, 56, 0.08);
-  --shadow-lg: 0 16px 40px rgba(52, 70, 56, 0.12);
+  /* Primary & Secondary Accents */
+  --accent: #f5c542;
+  --accent-strong: #f2a900;
+  --accent-soft: #fff6d6;
+  --accent-ink: #7a5400;
 
-  /* Status */
-  --danger: #d9534f;
-  --danger-soft: #fdeeee;
-  --success: #4f8a5b;
-  --success-soft: #ebf6ee;
+  /* Fresh Checkout Green */
+  --green: #20a653;
+  --green-dark: #188a43;
+  --green-soft: #e7f7ed;
 
-  /* Typography */
-  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
-  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  /* Typography Ink */
+  --text: #263238;
+  --text-secondary: #777777;
+  --text-muted: #939a9e;
+
+  /* Semantic Status */
+  --danger: #d9463e;
+  --danger-soft: #fdeceb;
+  --warning: #c87a00;
+  --warning-soft: #fff4dd;
+  --egg: #d48c00;
+  --nonveg: #c84238;
+
+  /* Borders & Soft Shadows */
+  --border: #eee7d6;
+  --border-strong: #e2d8c2;
+  --shadow-xs: 0 1px 3px rgba(38, 50, 56, 0.04);
+  --shadow-sm: 0 4px 14px rgba(38, 50, 56, 0.05);
+  --shadow-md: 0 10px 28px rgba(38, 50, 56, 0.08);
+  --shadow-lg: 0 18px 46px rgba(38, 50, 56, 0.13);
+  --shadow-accent: 0 6px 18px rgba(242, 169, 0, 0.24);
+  --shadow-green: 0 6px 18px rgba(32, 166, 83, 0.24);
+
+  /* Fonts */
+  --font-display: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
 
   /* Radii & Motion */
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
   --radius-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Legacy aliases so any unchanged references stay consistent */
+  --ivory: var(--bg);
+  --ivory-deep: var(--bg-warm);
+  --white: var(--surface);
+  --sage: var(--green);
+  --sage-dark: var(--green-dark);
+  --sage-soft: var(--green-soft);
+  --coral: #e86f52;
+  --coral-soft: #fdeee9;
+  --butter: var(--accent);
+  --butter-soft: var(--accent-soft);
+  --lavender: #f0d78c;
+  --lavender-deep: var(--accent-ink);
+  --lavender-soft: var(--accent-soft);
+  --olive: var(--text);
+  --olive-muted: var(--text-secondary);
+  --olive-subtle: var(--text-muted);
+  --success: var(--green);
+  --success-soft: var(--green-soft);
 }
 
 *,
@@ -51,13 +81,14 @@
 html,
 body,
 #root {
-  height: 100%;
+  min-height: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--ivory);
-  color: var(--olive);
+  background-color: var(--bg);
+  color: var(--text);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
 h1,
@@ -65,7 +96,7 @@ h2,
 h3,
 h4 {
   font-family: var(--font-display);
-  color: var(--olive);
+  color: var(--text);
   margin: 0;
   letter-spacing: -0.02em;
 }
@@ -85,4 +116,27 @@ textarea {
 
 button {
   cursor: pointer;
+}
+
+img {
+  display: block;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #cfc2a6;
 }

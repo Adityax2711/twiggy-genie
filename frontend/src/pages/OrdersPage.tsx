@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Check,
   ChefHat,
@@ -11,12 +11,13 @@ import {
   XCircle,
 } from 'lucide-react'
 import { api } from '../api/client'
-import type { Order, OrderStatus } from '../types/api'
+import type { Order, OrderStatus, Restaurant } from '../types/api'
 import { formatINR } from '../utils/cuisineVisuals'
 
 interface OrdersPageProps {
   token: string
   orders: Order[]
+  restaurants: Restaurant[]
   onRefreshOrders: () => Promise<void>
   notify: (msg: string, type?: 'success' | 'error') => void
 }
@@ -39,20 +40,31 @@ const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
 function statusPillClass(status: OrderStatus): string {
   switch (status) {
     case 'delivered':
-      return 'pill-sage'
+      return 'pill-green'
     case 'cancelled':
       return 'pill-danger'
     case 'out_for_delivery':
-      return 'pill-coral'
+      return 'pill-accent'
     case 'preparing':
-      return 'pill-butter'
+      return 'pill-amber'
     default:
-      return 'pill-lavender'
+      return 'pill-neutral'
   }
 }
 
-export function OrdersPage({ token, orders, onRefreshOrders, notify }: OrdersPageProps) {
+export function OrdersPage({
+  token,
+  orders,
+  restaurants,
+  onRefreshOrders,
+  notify,
+}: OrdersPageProps) {
   const [busyId, setBusyId] = useState<string | null>(null)
+
+  const restaurantNames = useMemo(
+    () => new Map(restaurants.map((r) => [r.id, r.name])),
+    [restaurants],
+  )
 
   const handleAdvance = async (order: Order) => {
     const next = NEXT_STATUS[order.status]
@@ -84,24 +96,24 @@ export function OrdersPage({ token, orders, onRefreshOrders, notify }: OrdersPag
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <h1 style={{ fontSize: '1.45rem' }}>Order Tracking</h1>
-          <p style={{ fontSize: '0.88rem', color: 'var(--olive-muted)', marginTop: 4 }}>
-            Follow live kitchen progress, delivery estimates, and order history.
+          <h1 style={{ fontSize: '1.5rem' }}>Order Tracking</h1>
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+            Follow live kitchen updates, ETA, and your complete order history.
           </p>
         </div>
-        <button className="btn btn-ghost btn-sm" onClick={() => onRefreshOrders()}>
+        <button className="btn btn-ghost btn-sm btn-pill" onClick={() => onRefreshOrders()}>
           <RefreshCw size={14} /> Refresh
         </button>
       </div>
 
       {orders.length === 0 ? (
-        <div className="card" style={{ padding: 36, textAlign: 'center' }}>
-          <div style={{ fontSize: '2rem', marginBottom: 8 }}>🛵</div>
-          <h3 style={{ fontSize: '1.05rem', marginBottom: 6 }}>No orders yet</h3>
-          <p style={{ fontSize: '0.86rem', color: 'var(--olive-muted)' }}>
-            Add items from any open restaurant or ask Genie AI to place your first meal!
+        <div className="card" style={{ padding: 40, textAlign: 'center' }}>
+          <div style={{ fontSize: '2.2rem', marginBottom: 8 }}>🛵</div>
+          <h3 style={{ fontSize: '1.08rem', marginBottom: 6 }}>No orders placed yet</h3>
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+            Add dishes from any open kitchen or ask Twiggy Genie to build your meal.
           </p>
         </div>
       ) : (
@@ -110,28 +122,41 @@ export function OrdersPage({ token, orders, onRefreshOrders, notify }: OrdersPag
             const currentIdx = STEPS.findIndex((s) => s.key === order.status)
             const canCancel = order.status === 'pending' || order.status === 'confirmed'
             const nextStatus = NEXT_STATUS[order.status]
+            const restName = restaurantNames.get(order.restaurant_id) || `Restaurant ${order.restaurant_id}`
 
             return (
-              <div key={order.id} className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div
+                key={order.id}
+                className="card"
+                style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14, borderRadius: 'var(--radius-lg)' }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <h3 style={{ fontSize: '1.02rem' }}>Restaurant {order.restaurant_id}</h3>
+                      <h3 style={{ fontSize: '1.06rem' }}>{restName}</h3>
                       <span className={`pill ${statusPillClass(order.status)}`}>
                         {order.status.replace(/_/g, ' ').toUpperCase()}
                       </span>
                     </div>
-                    <p style={{ fontSize: '0.78rem', color: 'var(--olive-muted)', marginTop: 4 }}>
-                      Order #{order.id.slice(0, 8)} ·{' '}
-                      {new Date(order.created_at).toLocaleString()}
+                    <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                      Order #{order.id.slice(0, 8)} · {new Date(order.created_at).toLocaleString()}
                     </p>
                   </div>
 
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.18rem', fontWeight: 800 }}>
+                    <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.22rem', fontWeight: 800 }}>
                       {formatINR(order.total_amount)}
                     </div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--olive-muted)', display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'flex-end' }}>
+                    <div
+                      style={{
+                        fontSize: '0.78rem',
+                        color: 'var(--text-secondary)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        justifyContent: 'flex-end',
+                      }}
+                    >
                       <Clock size={12} /> ETA ~{order.estimated_delivery_minutes} mins
                     </div>
                   </div>
@@ -176,10 +201,10 @@ export function OrdersPage({ token, orders, onRefreshOrders, notify }: OrdersPag
 
                 <div
                   style={{
-                    background: 'var(--ivory)',
+                    background: 'var(--bg)',
                     border: '1px solid var(--border)',
                     borderRadius: 12,
-                    padding: '10px 14px',
+                    padding: '12px 14px',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 6,
@@ -202,19 +227,20 @@ export function OrdersPage({ token, orders, onRefreshOrders, notify }: OrdersPag
                       alignItems: 'center',
                       gap: 6,
                       fontSize: '0.78rem',
-                      color: 'var(--olive-muted)',
+                      color: 'var(--text-secondary)',
                       paddingTop: 6,
                       borderTop: '1px dashed var(--border-strong)',
                     }}
                   >
-                    <MapPin size={13} /> {order.delivery_address || order.delivery_city}
+                    <MapPin size={13} color="var(--accent-strong)" />{' '}
+                    {order.delivery_address || order.delivery_city}
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   {nextStatus && (
                     <button
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-primary btn-sm btn-pill"
                       disabled={busyId === order.id}
                       onClick={() => handleAdvance(order)}
                     >
@@ -223,7 +249,7 @@ export function OrdersPage({ token, orders, onRefreshOrders, notify }: OrdersPag
                   )}
                   {canCancel && (
                     <button
-                      className="btn btn-danger-soft btn-sm"
+                      className="btn btn-danger-soft btn-sm btn-pill"
                       disabled={busyId === order.id}
                       onClick={() => handleCancel(order)}
                     >
