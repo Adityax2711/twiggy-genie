@@ -13,7 +13,22 @@ import type {
   UserProfile,
 } from '../types/api'
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || ''
+const PRODUCTION_API_URL = 'https://twiggy-genie-k535.vercel.app'
+
+function resolveApiBase(): string {
+  const configured = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').trim()
+  if (configured) {
+    return configured.replace(/\/+$/, '')
+  }
+  // If opened on the legacy frontend-only Vercel alias, route API calls to the
+  // full-stack Vercel Services backend so requests never return 404.
+  if (typeof window !== 'undefined' && window.location.hostname === 'twiggy-genie.vercel.app') {
+    return PRODUCTION_API_URL
+  }
+  return ''
+}
+
+const API_BASE = resolveApiBase()
 
 export class ApiError extends Error {
   status: number
@@ -50,10 +65,14 @@ async function apiFetch<T>(
 
   if (!res.ok) {
     const detail =
-      typeof data === 'object' && data && 'detail' in data
-        ? typeof (data as { detail: unknown }).detail === 'string'
-          ? (data as { detail: string }).detail
-          : JSON.stringify((data as { detail: unknown }).detail)
+      typeof data === 'object' && data
+        ? 'detail' in data
+          ? typeof (data as { detail: unknown }).detail === 'string'
+            ? (data as { detail: string }).detail
+            : JSON.stringify((data as { detail: unknown }).detail)
+          : 'message' in data && typeof (data as { message: unknown }).message === 'string'
+            ? (data as { message: string }).message
+            : `Request failed (${res.status})`
         : `Request failed (${res.status})`
     throw new ApiError(res.status, detail)
   }
