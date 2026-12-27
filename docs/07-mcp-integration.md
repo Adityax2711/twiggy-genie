@@ -1,0 +1,68 @@
+# 07 — MCP Integration
+
+## Overview
+
+Twiggy Genie implements a remote **Model Context Protocol (MCP)** server using the official Python MCP SDK (`mcp==2.4.1`) mounted at `/mcp` inside the FastAPI application. Both the built-in Genie AI assistant and external MCP clients connect through the exact same authenticated tool interface.
+
+---
+
+## Transport & Serverless Architecture
+
+- **Protocol:** Stateless Streamable HTTP with JSON response mode for reliable serverless execution on Vercel.
+- **Mounting:** Integrated directly into the FastAPI ASGI lifecycle so `/mcp` serves requests cleanly alongside `/health` and `/api/*` with zero duplicated business logic.
+- **Discovery:** Clients dynamically discover all eight tool definitions, descriptions, and parameter schemas at runtime rather than hardcoding tool registries.
+
+---
+
+## Authentication & User Isolation
+
+Every request to `/mcp` requires a valid JWT Bearer token issued by the platform's authentication or evaluator endpoints.
+
+- The custom token verifier reuses the exact JWT decoding and active-user lookup logic as the REST API.
+- Missing, malformed, or expired tokens receive HTTP `401 Unauthorized` with a standard Bearer authentication challenge header.
+- **No tool accepts a user identifier as an argument.** Ownership is resolved strictly from the verified token subject, guaranteeing isolation across concurrent users.
+
+---
+
+## Exact Eight MCP Tools
+
+| # | Tool Name | Purpose | Input Responsibility | Output Responsibility | Authentication & Validation | Workflow Position |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `search_restaurants` | Discover kitchens from PostgreSQL | Optional city, cuisine, keyword, open-now filter | Total count plus verified restaurant metadata (ratings, hours, location, open status) | Authenticated; read-only | Discovery (Step 1) |
+| 2 | `get_menu` | Retrieve a kitchen's menu | Required restaurant ID; optional category or search keyword (dietary keywords map safely to structured filters) | Dishes with prices, dietary flags, Jain flag, allergens, spice, prep time, safety summary, availability | Authenticated; validates restaurant exists | Discovery (Step 2) |
+| 3 | `add_to_cart` | Add a validated dish to the user's cart | Restaurant ID, dish ID, quantity (1–50) | Updated grouped cart with per-restaurant subtotals and server-calculated estimates | Authenticated; validates dish-restaurant match, open status, availability, diet/allergens; supports multi-restaurant carts | Cart Building (Step 3) |
+| 4 | `view_cart` | Inspect current basket | None | User's cart grouped by restaurant with quantities, unit prices, and backend totals | Authenticated; scoped strictly to caller | Cart Review (Step 4) |
+| 5 | `preview_order` | Calculate final order bill & ETA and issue confirmation token | Optional promo code | Grouped itemized totals, single delivery fee, 5% GST, discount, ETA, budget warnings, high-value flag, single-use confirmation ID & expiry | Authenticated; revalidates open kitchens, availability, diet/allergens, promo rules; never places order | Checkout Phase 1 (Step 5) |
+| 6 | `place_order` | Atomically finalize an order | Required confirmation ID; optional high-value approval flag | Immutable placed order record with per-item restaurant snapshots and initial status history | Authenticated; row-locked check on owner, unused, unexpired, unchanged cart snapshot, and >₹2,000 approval | Checkout Phase 2 (Step 6) |
+| 7 | `track_order` | Check live order progress | Required order ID | Current status, ETA, grouped restaurant items, and chronological status history | Authenticated; rejects missing or cross-user order IDs | Post-Order (Step 7) |
+| 8 | `cancel_order` | Cancel an eligible order | Required order ID; optional reason | Updated cancelled order record and appended status history entry | Authenticated; owner-only; allowed only from pending or confirmed status | Post-Order (Step 8) |
+
+---
+
+## AI-to-MCP Interaction & Explicit Confirmation
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant A as AI Orchestrator
+    participant M as MCP Server (/mcp)
+    participant D as PostgreSQL
+
+    U->>A: Find veg food under ₹400 and preview order
+    A->>M: search_restaurants + get_menu
+    M->>D: Query live catalog
+    D-->>M: Verified restaurants & dishes
+    M-->>A: Compact safety-annotated payloads
+    A->>M: add_to_cart (only after user choice)
+    M->>D: Persist item (multi-restaurant supported)
+    A->>M: preview_order
+    M->>D: Create single-use confirmation_id
+    M-->>A: Authoritative bill + confirmation_id
+    A-->>U: Show itemized total & ask for explicit approval
+    U->>A: Yes, confirm order
+    A->>M: place_order(confirmation_id)
+    M->>D: Row-lock, revalidate, place atomically, consume token
+    M-->>A: Placed order confirmation
+```
+
+No tool call can place an order without a valid, unexpired, unused confirmation token generated by an earlier `preview_order` call. Concurrent duplicate calls serialize on the database row lock, ensuring an order can never be placed twice.
