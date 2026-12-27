@@ -61,6 +61,21 @@ async function apiFetch<T>(
 }
 
 export const api = {
+  // Simplified Create Your Profile Onboarding (No password / No OTP)
+  createGuestProfile: (payload: {
+    full_name: string
+    email?: string | null
+    diet: DietType
+    allergens?: string[]
+    default_budget?: number
+    city?: string
+    address?: string | null
+  }) =>
+    apiFetch<{ user: User; profile: UserProfile; access_token: string }>(
+      '/api/auth/guest-profile',
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+
   // Email/Password Authentication & Eval Demo
   signup: (payload: {
     email: string

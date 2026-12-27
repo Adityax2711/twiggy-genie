@@ -5,6 +5,7 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
+    GuestProfileCreateRequest,
     LoginRequest,
     SignupRequest,
     SignupResponse,
@@ -17,6 +18,7 @@ from app.services.auth_service import (
     InactiveUserError,
     InvalidCredentialsError,
     authenticate_user,
+    create_guest_profile_session,
     signup_user,
 )
 
@@ -72,6 +74,31 @@ def login(
         ) from exc
 
     return TokenResponse(access_token=access_token, token_type="bearer")
+
+
+@router.post(
+    "/guest-profile",
+    response_model=SignupResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_guest_profile(
+    payload: GuestProfileCreateRequest,
+    db: Session = Depends(get_db),
+) -> SignupResponse:
+    try:
+        user, profile, access_token = create_guest_profile_session(db, payload)
+    except EmailAlreadyExistsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    return SignupResponse(
+        user=UserResponse.model_validate(user),
+        profile=ProfileResponse.model_validate(profile),
+        access_token=access_token,
+        token_type="bearer",
+    )
 
 
 @router.get(

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Sparkles, UtensilsCrossed } from 'lucide-react'
+import { AlertTriangle, Sparkles, UtensilsCrossed } from 'lucide-react'
 import { api } from '../api/client'
 import type { DietType } from '../types/api'
 import { CITIES } from '../utils/cuisineVisuals'
@@ -9,17 +9,25 @@ interface AuthPageProps {
   notify: (msg: string, type?: 'success' | 'error') => void
 }
 
+const DIET_OPTIONS: { value: DietType; label: string; hint: string }[] = [
+  { value: 'veg', label: 'Veg', hint: 'Vegetarian dishes' },
+  { value: 'jain', label: 'Jain', hint: 'No onion, garlic, or root veg' },
+  { value: 'eggetarian', label: 'Eggetarian', hint: 'Veg + Egg dishes' },
+  { value: 'nonveg', label: 'Non-Veg', hint: 'All dishes allowed' },
+]
+
 const ALLERGEN_OPTIONS = ['peanut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish', 'tree_nut']
 
 export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
-  const [city, setCity] = useState('Bengaluru')
+  const [email, setEmail] = useState('')
   const [diet, setDiet] = useState<DietType>('veg')
-  const [budget, setBudget] = useState(500)
   const [allergens, setAllergens] = useState<string[]>([])
+  const [customAllergy, setCustomAllergy] = useState('')
+  const [budgetInput, setBudgetInput] = useState('500')
+  const [city, setCity] = useState('Bengaluru')
+  const [address, setAddress] = useState('')
+  const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   const toggleAllergen = (item: string) => {
@@ -30,45 +38,43 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    setLoading(true)
-    try {
-      if (mode === 'login') {
-        const res = await api.login(email, password)
-        notify('Welcome back to Twiggy Genie!')
-        onAuthenticated(res.access_token)
-      } else {
-        const res = await api.signup({
-          email,
-          password,
-          full_name: fullName || null,
-          city,
-          diet,
-          allergens,
-          default_budget: budget,
-        })
-        notify('Account created! Welcome to Twiggy Genie.')
-        onAuthenticated(res.access_token)
-      }
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Authentication failed', 'error')
-    } finally {
-      setLoading(false)
-    }
-  }
+    setErrorBanner(null)
 
-  const handleQuickDemo = async () => {
+    const trimmedName = fullName.trim()
+    if (!trimmedName) {
+      setErrorBanner('Please enter your full name.')
+      return
+    }
+
+    const parsedBudget = budgetInput.trim() ? Number(budgetInput.trim()) : 500
+    if (Number.isNaN(parsedBudget) || parsedBudget < 50 || parsedBudget > 100000) {
+      setErrorBanner('Please enter a valid food budget between ₹50 and ₹1,00,000.')
+      return
+    }
+
+    const extraAllergens = customAllergy
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+    const mergedAllergens = Array.from(new Set([...allergens, ...extraAllergens]))
+
     setLoading(true)
     try {
-      const res = await api.quickDemoToken({
+      const res = await api.createGuestProfile({
+        full_name: trimmedName,
+        email: email.trim() || null,
         diet,
-        allergens,
+        allergens: mergedAllergens,
+        default_budget: Math.round(parsedBudget),
         city,
-        budget,
+        address: address.trim() || null,
       })
-      notify(`Started fresh ${diet.toUpperCase()} demo session in ${city}!`)
-      onAuthenticated(res.token)
+      notify(`Welcome to Twiggy Genie, ${res.profile.full_name || trimmedName}!`)
+      onAuthenticated(res.access_token)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Demo login failed', 'error')
+      const msg = err instanceof Error ? err.message : 'Unable to create your profile.'
+      setErrorBanner(msg)
+      notify(msg, 'error')
     } finally {
       setLoading(false)
     }
@@ -76,56 +82,81 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
 
   return (
     <div className="auth-screen">
-      <div className="card auth-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
+      <div className="card auth-card" style={{ maxWidth: 500, width: '100%' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20 }}>
           <div className="brand-mark">
-            <UtensilsCrossed size={21} />
+            <UtensilsCrossed size={22} />
           </div>
           <div>
-            <h1 style={{ fontSize: '1.35rem' }}>Twiggy Genie</h1>
-            <p style={{ fontSize: '0.84rem', color: 'var(--olive-muted)' }}>
-              Fresh food discovery with your personal AI ordering assistant
+            <h1 style={{ fontSize: '1.4rem', lineHeight: 1.2 }}>Welcome to Twiggy Genie</h1>
+            <p style={{ fontSize: '0.86rem', color: 'var(--olive-muted)', marginTop: 3 }}>
+              Fresh food discovery with your personal AI ordering assistant.
             </p>
           </div>
         </div>
 
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 8,
-            padding: 4,
-            background: 'var(--ivory)',
-            borderRadius: 12,
-            border: '1px solid var(--border)',
-            marginBottom: 18,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '6px 12px',
+            borderRadius: 999,
+            background: 'var(--lavender-soft)',
+            color: 'var(--olive)',
+            fontSize: '0.78rem',
+            fontWeight: 600,
+            marginBottom: 16,
           }}
         >
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === 'login' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ border: 'none' }}
-            onClick={() => setMode('login')}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === 'signup' ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ border: 'none' }}
-            onClick={() => setMode('signup')}
-          >
-            Create Account
-          </button>
+          <Sparkles size={14} /> Personalize your AI diet, allergy & budget guardrails
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {errorBanner && (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 8,
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: '#FEECE8',
+              border: '1px solid var(--coral)',
+              color: '#9C3B24',
+              fontSize: '0.84rem',
+              marginBottom: 14,
+            }}
+          >
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>{errorBanner}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
-            <label className="field-label">Email</label>
+            <label className="field-label" htmlFor="onboarding-name">
+              Full Name <span style={{ color: 'var(--coral)' }}>*</span>
+            </label>
             <input
+              id="onboarding-name"
+              className="input"
+              type="text"
+              required
+              placeholder="e.g., Aditya Raj"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="field-label" htmlFor="onboarding-email">
+              Email <span style={{ color: 'var(--olive-muted)', fontWeight: 400 }}>(optional)</span>
+            </label>
+            <input
+              id="onboarding-email"
               className="input"
               type="email"
-              required
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -133,127 +164,135 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
           </div>
 
           <div>
-            <label className="field-label">Password</label>
+            <label className="field-label">
+              Dietary Preference <span style={{ color: 'var(--coral)' }}>*</span>
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              {DIET_OPTIONS.map((opt) => {
+                const selected = diet === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setDiet(opt.value)}
+                    style={{
+                      textAlign: 'left',
+                      padding: '10px 12px',
+                      borderRadius: 12,
+                      border: selected
+                        ? '2px solid var(--sage-dark)'
+                        : '1px solid var(--border)',
+                      background: selected ? 'var(--sage-soft)' : 'var(--ivory)',
+                      color: 'var(--olive)',
+                      cursor: 'pointer',
+                      transition: 'all 0.16s ease',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{opt.label}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--olive-muted)', marginTop: 2 }}>
+                      {opt.hint}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="field-label">
+              Food Allergies{' '}
+              <span style={{ color: 'var(--olive-muted)', fontWeight: 400 }}>(optional)</span>
+            </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+              {ALLERGEN_OPTIONS.map((item) => {
+                const active = allergens.includes(item)
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`pill ${active ? 'pill-coral' : 'pill-sage'}`}
+                    style={{
+                      border: active ? '1px solid var(--coral)' : '1px solid var(--border)',
+                      background: active ? 'var(--coral-soft)' : 'var(--ivory)',
+                      color: active ? '#C2573E' : 'var(--olive-muted)',
+                      cursor: 'pointer',
+                    }}
+                    onClick={() => toggleAllergen(item)}
+                  >
+                    {item.replace('_', ' ')}
+                  </button>
+                )
+              })}
+            </div>
             <input
               className="input"
-              type="password"
-              required
-              minLength={mode === 'signup' ? 8 : 1}
-              placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              type="text"
+              placeholder="Other allergies (comma-separated, e.g., sesame, mustard)"
+              value={customAllergy}
+              onChange={(e) => setCustomAllergy(e.target.value)}
             />
           </div>
 
-          {mode === 'signup' && (
-            <>
-              <div>
-                <label className="field-label">Full Name</label>
-                <input
-                  className="input"
-                  placeholder="Aarav Sharma"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                />
-              </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label className="field-label" htmlFor="onboarding-budget">
+                Food Budget (₹){' '}
+                <span style={{ color: 'var(--olive-muted)', fontWeight: 400 }}>(optional)</span>
+              </label>
+              <input
+                id="onboarding-budget"
+                className="input"
+                type="number"
+                min={50}
+                max={100000}
+                placeholder="500"
+                value={budgetInput}
+                onChange={(e) => setBudgetInput(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="onboarding-city">
+                City
+              </label>
+              <select
+                id="onboarding-city"
+                className="select"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+              >
+                {CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label className="field-label">City</label>
-                  <select
-                    className="select"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                  >
-                    {CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="field-label">Dietary Preference</label>
-                  <select
-                    className="select"
-                    value={diet}
-                    onChange={(e) => setDiet(e.target.value as DietType)}
-                  >
-                    <option value="veg">Veg</option>
-                    <option value="jain">Jain</option>
-                    <option value="eggetarian">Eggetarian</option>
-                    <option value="nonveg">Non-Veg</option>
-                  </select>
-                </div>
-              </div>
+          <div>
+            <label className="field-label" htmlFor="onboarding-address">
+              Delivery Address{' '}
+              <span style={{ color: 'var(--olive-muted)', fontWeight: 400 }}>(optional)</span>
+            </label>
+            <input
+              id="onboarding-address"
+              className="input"
+              type="text"
+              placeholder="House/Flat no., street, landmark"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+          </div>
 
-              <div>
-                <label className="field-label">Default Budget (INR)</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={100}
-                  max={10000}
-                  value={budget}
-                  onChange={(e) => setBudget(Number(e.target.value) || 500)}
-                />
-              </div>
-
-              <div>
-                <label className="field-label">Allergens to Avoid</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {ALLERGEN_OPTIONS.map((a) => {
-                    const active = allergens.includes(a)
-                    return (
-                      <button
-                        key={a}
-                        type="button"
-                        className={`pill ${active ? 'pill-coral' : 'pill-sage'}`}
-                        style={{
-                          border: active
-                            ? '1px solid var(--coral)'
-                            : '1px solid var(--border)',
-                          background: active ? 'var(--coral-soft)' : 'var(--ivory)',
-                          color: active ? '#C2573E' : 'var(--olive-muted)',
-                        }}
-                        onClick={() => toggleAllergen(a)}
-                      >
-                        {a}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            </>
-          )}
-
-          <button className="btn btn-primary" type="submit" disabled={loading}>
-            {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+          <button
+            className="btn btn-primary"
+            type="submit"
+            disabled={loading}
+            style={{ marginTop: 4, padding: '12px 18px', fontSize: '0.96rem' }}
+          >
+            {loading ? 'Creating your profile...' : 'Create My Profile'}
           </button>
         </form>
-
-        <div
-          style={{
-            marginTop: 18,
-            paddingTop: 16,
-            borderTop: '1px dashed var(--border-strong)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-          }}
-        >
-          <p style={{ fontSize: '0.78rem', color: 'var(--olive-muted)', textAlign: 'center' }}>
-            Want to explore immediately with an isolated session?
-          </p>
-          <button
-            type="button"
-            className="btn btn-lavender"
-            onClick={handleQuickDemo}
-            disabled={loading}
-          >
-            <Sparkles size={16} /> Launch Instant Demo Session ({city}, {diet})
-          </button>
-        </div>
       </div>
     </div>
   )
