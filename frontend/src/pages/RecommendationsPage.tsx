@@ -10,6 +10,11 @@ import {
 } from 'lucide-react'
 import { api } from '../api/client'
 import { FoodImage } from '../components/FoodImage'
+import {
+  extractRestaurantIdFromConflict,
+  isDifferentRestaurantError,
+  useCartConflict,
+} from '../components/ReplaceCartModal'
 import type { Cart, RecommendationsResponse, RecommendedDish } from '../types/api'
 import { formatINR, getDietLabel, getDishImage } from '../utils/cuisineVisuals'
 
@@ -82,6 +87,7 @@ export function RecommendationsPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [addingId, setAddingId] = useState<string | null>(null)
+  const cartConflict = useCartConflict()
 
   const load = async () => {
     setLoading(true)
@@ -110,7 +116,18 @@ export function RecommendationsPage({
       onCartUpdated(updated)
       notify(`Added ${dish.dish_name} to cart`)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not add dish', 'error')
+      if (isDifferentRestaurantError(err) && cartConflict) {
+        cartConflict.requestReplaceCart({
+          dishId: dish.dish_id,
+          dishName: dish.dish_name,
+          quantity: 1,
+          newRestaurantId: dish.restaurant_id,
+          newRestaurantName: dish.restaurant_name,
+          currentRestaurantId: extractRestaurantIdFromConflict(err instanceof Error ? err.message : ''),
+        })
+      } else {
+        notify(err instanceof Error ? err.message : 'Could not add dish', 'error')
+      }
     } finally {
       setAddingId(null)
     }

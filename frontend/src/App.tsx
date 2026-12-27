@@ -16,6 +16,11 @@ import {
 import { api } from './api/client'
 import { CartPanel } from './components/CartPanel'
 import { GenieAssistantDrawer } from './components/GenieAssistantDrawer'
+import {
+  CartConflictContext,
+  ReplaceCartModal,
+  type ReplaceCartPending,
+} from './components/ReplaceCartModal'
 import { ToastHost, type ToastItem } from './components/ToastHost'
 import { AuthPage } from './pages/AuthPage'
 import { ChatPage } from './pages/ChatPage'
@@ -63,6 +68,8 @@ export function App() {
 
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const [replaceCartPending, setReplaceCartPending] = useState<ReplaceCartPending | null>(null)
+  const [replaceCartBusy, setReplaceCartBusy] = useState(false)
   const [toasts, setToasts] = useState<ToastItem[]>([])
 
   const notify = useCallback((message: string, type: 'success' | 'error' = 'success') => {
@@ -172,6 +179,50 @@ export function App() {
     setTab('compare')
   }, [])
 
+  const requestReplaceCart = useCallback(
+    (pending: ReplaceCartPending) => {
+      const currentId = pending.currentRestaurantId || cart?.restaurant_id || null
+      const matchedName =
+        pending.currentRestaurantName ||
+        cart?.restaurant_name ||
+        (currentId ? restaurants.find((r) => r.id === currentId)?.name : null) ||
+        null
+      const nextName =
+        pending.newRestaurantName ||
+        (pending.newRestaurantId
+          ? restaurants.find((r) => r.id === pending.newRestaurantId)?.name
+          : null) ||
+        undefined
+      setReplaceCartPending({
+        ...pending,
+        currentRestaurantId: currentId,
+        currentRestaurantName: matchedName,
+        newRestaurantName: nextName,
+      })
+    },
+    [cart?.restaurant_id, cart?.restaurant_name, restaurants],
+  )
+
+  const handleConfirmReplaceCart = useCallback(async () => {
+    if (!token || !replaceCartPending) return
+    setReplaceCartBusy(true)
+    try {
+      await api.clearCart(token)
+      const updated = await api.addCartItem(
+        token,
+        replaceCartPending.dishId,
+        replaceCartPending.quantity,
+      )
+      setCart(updated)
+      notify(`Cart replaced! Added ${replaceCartPending.dishName}`)
+      setReplaceCartPending(null)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not replace cart item', 'error')
+    } finally {
+      setReplaceCartBusy(false)
+    }
+  }, [token, replaceCartPending, notify])
+
   if (!token) {
     return (
       <>
@@ -187,7 +238,7 @@ export function App() {
   ).length
 
   return (
-    <>
+    <CartConflictContext.Provider value={{ requestReplaceCart }}>
       <div
         className={`drawer-backdrop ${cartDrawerOpen ? 'open' : ''}`}
         onClick={() => setCartDrawerOpen(false)}
@@ -522,7 +573,14 @@ export function App() {
         </button>
       </nav>
 
+      <ReplaceCartModal
+        pending={replaceCartPending}
+        busy={replaceCartBusy}
+        onKeep={() => setReplaceCartPending(null)}
+        onConfirmReplace={handleConfirmReplaceCart}
+      />
+
       <ToastHost toasts={toasts} />
-    </>
+    </CartConflictContext.Provider>
   )
 }
