@@ -3,7 +3,7 @@ import os
 import threading
 from collections.abc import Generator
 
-from sqlalchemy import Engine, create_engine, func, select
+from sqlalchemy import Engine, create_engine, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
@@ -47,6 +47,24 @@ def ensure_vercel_database_ready() -> None:
         from app.models.restaurant import Restaurant
 
         Base.metadata.create_all(bind=engine)
+        # Non-destructive additive column guard for existing Vercel/Neon databases
+        # (Base.metadata.create_all does not alter pre-existing tables).
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "ALTER TABLE user_profiles "
+                        "ADD COLUMN IF NOT EXISTS preferred_cuisines JSONB NOT NULL DEFAULT '[]'::jsonb"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE user_profiles "
+                        "ADD COLUMN IF NOT EXISTS spice_preference INTEGER"
+                    )
+                )
+        except Exception as exc:
+            logger.warning("Additive column migration check skipped: %s", type(exc).__name__)
         _vercel_db_ready = True
         try:
             with SessionLocal() as seed_db:
