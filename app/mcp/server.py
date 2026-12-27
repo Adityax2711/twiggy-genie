@@ -476,10 +476,11 @@ def create_mcp_server(
 
 
 def create_mcp_http_app(mcp_server: MCPServer) -> Starlette:
-    """Build the Streamable HTTP Starlette app mounted at /mcp."""
+    """Build the stateless Streamable HTTP Starlette app mounted at /mcp."""
     return mcp_server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
+        json_response=True,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=False,
         ),

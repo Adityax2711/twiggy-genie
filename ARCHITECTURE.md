@@ -277,14 +277,19 @@ Outputs:
 
 ---
 
-## Phone Number + OTP Authentication Architecture
+## Authentication & Profile Creation Architecture
 
-- **Primary Login Flow**:
-  1. `POST /api/auth/otp/request` — validates & normalizes Indian mobile numbers (`+91XXXXXXXXXX`), enforces resend cooldown (`OTP_RESEND_COOLDOWN_SECONDS=30`) and rolling rate limit (`5` requests / `15` min), generates a cryptographically secure 6-digit OTP, dispatches via `SMSProvider` (`dev` or `MSG91`), and persists an HMAC-SHA256 salted hash in `otp_codes` (5-minute TTL, never plaintext).
-  2. `POST /api/auth/otp/verify` — locks the latest unconsumed `otp_codes` row (`SELECT ... FOR UPDATE`), validates expiry, attempt limit (`OTP_MAX_ATTEMPTS=5`), and constant-time HMAC hash, consumes the OTP atomically, registers or authenticates the user by unique `phone_number`, and issues the standard Module 1 JWT (`sub=user.id`) with `is_new_user` and `profile_completed`.
-  3. `POST /api/profile/complete` — completes new-user onboarding (Full Name, optional Email, City, Diet, Allergens, Default Budget, Delivery Address) without duplicating user records.
-- **SMS Provider Abstraction** ([app/services/sms_provider.py](app/services/sms_provider.py)):
-  - Supports `SMS_PROVIDER=dev` (local testing only — strictly forbidden when `APP_ENV=production`) and `SMS_PROVIDER=msg91` (MSG91 OTP v5 API via `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_SENDER_ID`).
-- **Backward & MCP Compatibility**:
-  - Standard JWT claims (`sub=user.id`, `exp`, `iat`) remain unchanged, so Commerce APIs, `/mcp` (`TwiggyJWTTokenVerifier`), all 8 MCP tools, `/api/chat/stream`, and `/api/eval/token` work identically for phone-OTP, email/password, and evaluator users.
-  - Migration `0005_phone_otp_auth` alters `users` non-destructively (preserving all existing users, profiles, carts, and orders).
+- **Primary Frontend Flow — Create Your Profile (`POST /api/auth/guest-profile`)**:
+  - Single Warm Ivory onboarding screen collecting Full Name (required), Email (optional), Dietary Preference (required: `veg`, `jain`, `eggetarian`, `nonveg`), Food Allergies (optional), Food Budget (optional, default ₹500), City, and Delivery Address (optional).
+  - Never trusts any frontend-supplied user ID (`extra="forbid"`).
+  - If an optional email is supplied and already exists, returns `409 Conflict` — never silently authenticates or takes over an existing account.
+  - When email is omitted, generates a distinct server-side guest identity (`guest-<uuid>@guest.twiggygenie.com`) with an Argon2id-hashed random secret, creates the matching `UserProfile`, and issues the standard Twiggy JWT (`sub=user.id`, `iat`, `exp`).
+- **Standard Email/Password & Profile Endpoints**:
+  - `POST /api/auth/signup` — Argon2id password registration + initial profile creation.
+  - `POST /api/auth/login` — verifies email + Argon2id password hash and issues a Bearer JWT.
+  - `GET /api/auth/me` — returns the authenticated user via `get_current_user`.
+  - `GET /api/profile` & `PUT /api/profile` — authenticated, strictly user-scoped profile retrieval and updates.
+  - `POST /api/eval/token` — creates a fresh isolated evaluation user/profile and returns `{"token": "<jwt>"}`.
+- **Deployment & Stateless MCP Compatibility**:
+  - Deployed on **Vercel Services** (`https://twiggy-genie-k535.vercel.app`) with **Neon PostgreSQL**.
+  - `/mcp` runs with `stateless_http=True` via the official Python MCP SDK (`mcp==2.4.1`), ensuring external MCP clients can invoke tools reliably across stateless serverless invocations while enforcing Bearer JWT verification (`TwiggyJWTTokenVerifier`), per-user isolation, and atomic single-use `order_confirmations`.

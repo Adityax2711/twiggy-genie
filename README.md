@@ -4,12 +4,20 @@ AI-powered food ordering backend built with **FastAPI**, **PostgreSQL**, **SQLAl
 
 ---
 
+## Live Deployment
+
+- **Production URL (Vercel Services + Neon PostgreSQL)**: `https://twiggy-genie-k535.vercel.app`
+- **Health Check**: `GET https://twiggy-genie-k535.vercel.app/health`
+- **Remote MCP Endpoint (Stateless Streamable HTTP)**: `https://twiggy-genie-k535.vercel.app/mcp`
+
+---
+
 ## Modules Implemented
 
-- **Module 1 — Auth (Phone + OTP + Legacy Email), User Profiles & Eval Token**: Primary Indian mobile `+91` Phone OTP login (`POST /api/auth/otp/request`, `POST /api/auth/otp/verify`, `POST /api/profile/complete`) with swappable SMS provider (`dev` / `MSG91`), Argon2id legacy auth, JWT Bearer auth, `/api/profile`, `/api/eval/token`, `/health`.
-- **Module 2 — Twiggy Commerce API**: PostgreSQL schema & idempotent seed importer (`120` restaurants, `3,000` dishes from `twiggy dataset/twiggy_genie_v1/`), restaurant/menu search, user-isolated carts, server-side pricing & ETA preview, order placement, and order status lifecycle tracking.
-- **Module 3 — Twiggy MCP Server**: Official Python MCP SDK Streamable HTTP server mounted at `/mcp`, per-user JWT Bearer authentication, **8 commerce MCP tools**, and atomic single-use server-side order confirmation IDs (`order_confirmations`).
-- **Module 4 (Phase 4A & 4B) — AI Agent Backend & Warm Ivory React Frontend**: Gemini-powered food-ordering agent (`google-genai`) connecting dynamically to `/mcp`, persistent PostgreSQL conversations, SSE streaming (`POST /api/chat/stream`), and a light Warm Ivory React + TypeScript dashboard (`frontend/`).
+- **Module 1 — Auth, Create Your Profile Onboarding, User Profiles & Eval Token**: Simplified **Create Your Profile** onboarding (`POST /api/auth/guest-profile`), standard Argon2id email/password authentication (`POST /api/auth/signup`, `POST /api/auth/login`), authenticated user lookup (`GET /api/auth/me`), user-scoped profiles (`GET /api/profile`, `PUT /api/profile`), evaluator token endpoint (`POST /api/eval/token`), and `/health`.
+- **Module 2 — Twiggy Commerce API**: PostgreSQL schema & idempotent seed importer (`120` restaurants, `3,000` dishes across 6 cities from `twiggy dataset/twiggy_genie_v1/`), restaurant/menu search, user-isolated carts, server-side pricing & ETA preview, order placement, and order status lifecycle tracking.
+- **Module 3 — Twiggy MCP Server**: Official Python MCP SDK (`mcp==2.4.1`) stateless Streamable HTTP server mounted at `/mcp`, per-user JWT Bearer authentication, **8 commerce MCP tools**, and atomic single-use server-side order confirmation IDs (`order_confirmations`).
+- **Module 4 (Phase 4A & 4B) — AI Agent Backend & Warm Ivory React Frontend**: Gemini (`google-genai`) and Groq-compatible AI food-ordering agent connecting dynamically to `/mcp`, persistent PostgreSQL conversations, SSE streaming (`POST /api/chat/stream`), and a light Warm Ivory React + TypeScript dashboard (`frontend/`).
 - **Module 5 — Safety Guardrails & Evaluation Framework**: Backend-enforced dietary (`veg`, `jain` + root/allium ingredient checks, `eggetarian`, `nonveg`), allergen (known + unverified metadata), budget & mandatory ₹2,000 high-value confirmation guardrails, prompt-injection detection/sanitization for untrusted restaurant descriptions, structured security logging, and a 26-scenario evaluation suite (`evals/run_evals.py`).
 
 ---
@@ -79,7 +87,7 @@ Every request to `/mcp` must include a valid Module 1 JWT Bearer token:
 Authorization: Bearer <jwt_access_token>
 ```
 
-Tokens can be obtained via `POST /api/auth/login`, `POST /api/auth/signup`, or `POST /api/eval/token`. Missing, invalid, or expired tokens are rejected with `401 Unauthorized`. All cart, confirmation, and order tools scope strictly to the authenticated user from the verified JWT—user IDs are never accepted as tool arguments.
+Tokens can be obtained via `POST /api/auth/guest-profile`, `POST /api/auth/signup`, `POST /api/auth/login`, or `POST /api/eval/token`. Missing, invalid, or expired tokens are rejected with `401 Unauthorized`. All cart, confirmation, and order tools scope strictly to the authenticated user from the verified JWT—user IDs are never accepted as tool arguments.
 
 ---
 
@@ -138,28 +146,16 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:<password>@localhost:543
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture, confirmation ID lifecycle, agent workflow, and example MCP tool requests/responses.
 
-
 ---
 
-## MSG91 OTP Widget Integration
+## Authentication & Profile Endpoints
 
-Twiggy Genie uses the official **MSG91 OTP Widget Web SDK** (`https://verify.msg91.com/otp-provider.js` with `exposeMethods: true`) on the frontend and verifies the returned MSG91 JWT server-side via `POST https://control.msg91.com/api/v5/widget/verifyAccessToken`.
-
-### Required Environment Variables (never commit `.env` or `frontend/.env`)
-
-**Backend (`.env`)**:
-```env
-MSG91_AUTH_KEY=<your-msg91-auth-key>
-MSG91_WIDGET_ID=<your-msg91-widget-id>
-```
-
-**Frontend (`frontend/.env`)**:
-```env
-VITE_MSG91_WIDGET_ID=<your-msg91-widget-id>
-VITE_MSG91_TOKEN_AUTH=<your-msg91-token-auth>
-```
-
-### MSG91 Dashboard & Localhost Requirements
-- Whitelist `localhost` / `127.0.0.1` (or disable strict domain restriction during local testing) in your MSG91 OTP Widget settings.
-- If CAPTCHA is enabled on your MSG91 Widget, disable it for custom-UI localhost testing or attach a CAPTCHA container ID.
-- Ensure your MSG91 Auth Key has IP whitelisting disabled (or includes your local public IP) so the backend can reach `https://control.msg91.com/api/v5/widget/verifyAccessToken`.
+| Method & Path | Auth | Description |
+|---|---|---|
+| `POST /api/auth/guest-profile` | Public | **Create Your Profile** onboarding: creates a distinct server-side user + profile (Full Name, optional Email, Diet, Allergens, Budget, City, Address) and issues a Twiggy JWT. Rejects duplicate emails with `409 Conflict` and never allows account takeover. |
+| `POST /api/auth/signup` | Public | Standard email + Argon2id password registration with initial profile creation; returns JWT Bearer token. |
+| `POST /api/auth/login` | Public | Validates email + Argon2id password hash and returns a JWT Bearer token. |
+| `GET /api/auth/me` | Bearer JWT | Returns the currently authenticated user. |
+| `GET /api/profile` | Bearer JWT | Returns the authenticated user's saved profile. |
+| `PUT /api/profile` | Bearer JWT | Updates the authenticated user's profile (strictly user-scoped). |
+| `POST /api/eval/token` | Public | Creates a fresh isolated evaluation user + profile and returns `{"token": "<jwt>"}`. |
