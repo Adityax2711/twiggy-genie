@@ -36,6 +36,11 @@ class LLMTurnResponse:
     function_calls: list[LLMFunctionCall] = field(default_factory=list)
     text_chunks: list[str] = field(default_factory=list)
     raw_content: Any | None = None
+    provider: str = ""
+    model: str = ""
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
 
 
 class LLMClient(Protocol):
@@ -139,10 +144,16 @@ class GeminiClient:
         )
 
         max_attempts = 3
+        prompt_tokens: int | None = None
+        completion_tokens: int | None = None
+        total_tokens: int | None = None
         for attempt in range(1, max_attempts + 1):
             text_chunks = []
             function_calls = []
             raw_parts = []
+            prompt_tokens = None
+            completion_tokens = None
+            total_tokens = None
             try:
                 stream = self._client.models.generate_content_stream(
                     model=self.model,
@@ -150,6 +161,14 @@ class GeminiClient:
                     config=config,
                 )
                 for chunk in stream:
+                    usage_meta = getattr(chunk, "usage_metadata", None)
+                    if usage_meta is not None:
+                        if getattr(usage_meta, "prompt_token_count", None) is not None:
+                            prompt_tokens = int(usage_meta.prompt_token_count)
+                        if getattr(usage_meta, "candidates_token_count", None) is not None:
+                            completion_tokens = int(usage_meta.candidates_token_count)
+                        if getattr(usage_meta, "total_token_count", None) is not None:
+                            total_tokens = int(usage_meta.total_token_count)
                     candidates = getattr(chunk, "candidates", None) or []
                     for cand in candidates:
                         cand_content = getattr(cand, "content", None)
@@ -172,12 +191,17 @@ class GeminiClient:
                 break
             except genai_errors.APIError as exc:
                 status_code = getattr(exc, "code", None)
+                err_status = str(getattr(exc, "status", "") or "").upper()
                 if status_code in (500, 503) and attempt < max_attempts:
                     time.sleep(float(attempt))
                     continue
                 if status_code == 429:
                     raise GeminiRateLimitError(
                         "AI service is currently rate-limited. Please wait a moment and try again."
+                    ) from exc
+                if status_code in (401, 403) or "API_KEY_INVALID" in str(exc) or err_status == "UNAUTHENTICATED":
+                    raise GeminiAPIError(
+                        "AI service authentication failed. Verify that GEMINI_API_KEY is valid."
                     ) from exc
                 raise GeminiAPIError(
                     "AI service failed to generate a response. Please try again."
@@ -196,6 +220,11 @@ class GeminiClient:
             function_calls=function_calls,
             text_chunks=text_chunks,
             raw_content=raw_content,
+            provider="gemini",
+            model=self.model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
         )
 
     async def generate_turn(

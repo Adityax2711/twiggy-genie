@@ -78,6 +78,16 @@ class UserProfile(Base):
         server_default=text("'[]'::jsonb"),
         nullable=False,
     )
+    preferred_cuisines: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"),
+        default=list,
+        server_default=text("'[]'::jsonb"),
+        nullable=False,
+    )
+    spice_preference: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
     default_budget: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

@@ -181,6 +181,10 @@ def update_cart_item(
             raise DishUnavailableError(
                 f"Dish '{target_item.dish.name}' ({target_item.dish_id}) is currently unavailable."
             )
+        profile = db.execute(
+            select(UserProfile).where(UserProfile.user_id == user_id)
+        ).scalar_one_or_none()
+        validate_dish_for_profile(target_item.dish, profile)
         target_item.quantity = payload.quantity
 
     db.commit()

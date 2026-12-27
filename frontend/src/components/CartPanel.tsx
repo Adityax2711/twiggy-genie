@@ -57,7 +57,7 @@ export function CartPanel({
     let cancelled = false
     setLoadingPreview(true)
     api
-      .previewOrder(token, appliedPromo)
+      .previewOrder(token, appliedPromo, false)
       .then((res) => {
         if (!cancelled) setPreview(res)
       })
@@ -124,7 +124,7 @@ export function CartPanel({
     }
     setBusy(true)
     try {
-      const res = await api.previewOrder(token, code)
+      const res = await api.previewOrder(token, code, false)
       setPreview(res)
       setAppliedPromo(code)
       setHighValueConfirmed(false)
@@ -141,7 +141,7 @@ export function CartPanel({
     setBusy(true)
     setHighValueConfirmed(false)
     try {
-      const freshPreview = await api.previewOrder(token, appliedPromo)
+      const freshPreview = await api.previewOrder(token, appliedPromo, true)
       setPreview(freshPreview)
       setCheckoutOpen(true)
     } catch (err) {
@@ -153,14 +153,18 @@ export function CartPanel({
 
   const handleConfirmPlaceOrder = async () => {
     if (!preview) return
+    if (!preview.confirmation_id) {
+      notify('Order preview token missing. Please refresh the preview.', 'error')
+      return
+    }
     if (preview.requires_high_value_confirmation && !highValueConfirmed) {
       notify('Please confirm the high-value order checkbox first.', 'error')
       return
     }
     setBusy(true)
     try {
-      const order = await api.placeOrder(token, {
-        promo_code: appliedPromo,
+      const order = await api.confirmOrder(token, {
+        confirmation_id: preview.confirmation_id!,
         notes: orderNotes.trim() || undefined,
         confirm_high_value: Boolean(preview.requires_high_value_confirmation && highValueConfirmed),
       })
@@ -546,6 +550,29 @@ export function CartPanel({
               </span>
             </div>
 
+            {preview.confirmation_id && (
+              <div
+                style={{
+                  fontSize: '0.72rem',
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '0 2px',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span>
+                  Verification Token: <code>{preview.confirmation_id.slice(0, 14)}…</code>
+                </span>
+                {preview.expires_at && (
+                  <span>
+                    Expires {new Date(preview.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
+              </div>
+            )}
+
             <div>
               <label className="field-label" htmlFor="checkout-notes">
                 Kitchen / Delivery Notes (optional)
@@ -599,19 +626,19 @@ export function CartPanel({
 
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button
-                className="btn btn-ghost"
+                className="btn btn-danger-soft btn-pill"
                 onClick={() => setCheckoutOpen(false)}
                 disabled={busy}
               >
-                Go Back
+                Cancel Order
               </button>
               <button
                 className="btn btn-primary btn-pill"
                 onClick={handleConfirmPlaceOrder}
-                disabled={busy || (needsHighValueAck && !highValueConfirmed)}
+                disabled={busy || !preview.confirmation_id || (needsHighValueAck && !highValueConfirmed)}
               >
                 <CheckCircle2 size={16} />{' '}
-                {busy ? 'Placing Order...' : `Confirm & Pay ${formatINR(preview.total_amount)}`}
+                {busy ? 'Placing Order...' : `Confirm Order · ${formatINR(preview.total_amount)}`}
               </button>
             </div>
           </div>

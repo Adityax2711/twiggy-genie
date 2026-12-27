@@ -18,7 +18,7 @@ class InvalidProfileUpdateError(Exception):
     """Raised when a profile update violates non-nullable field constraints."""
 
 
-_NON_NULLABLE_FIELDS = {"city", "diet", "allergens", "default_budget"}
+_NON_NULLABLE_FIELDS = {"city", "diet", "allergens", "preferred_cuisines", "default_budget"}
 
 
 def get_user_profile(db: Session, user_id: UUID) -> UserProfile:
@@ -80,6 +80,8 @@ def complete_user_profile(
             longitude=payload.longitude,
             diet=payload.diet,
             allergens=payload.allergens,
+            preferred_cuisines=payload.preferred_cuisines,
+            spice_preference=payload.spice_preference,
             default_budget=payload.default_budget,
         )
     else:
@@ -90,6 +92,8 @@ def complete_user_profile(
         profile.longitude = payload.longitude
         profile.diet = payload.diet
         profile.allergens = payload.allergens
+        profile.preferred_cuisines = payload.preferred_cuisines
+        profile.spice_preference = payload.spice_preference
         profile.default_budget = payload.default_budget
 
     db.add(profile)

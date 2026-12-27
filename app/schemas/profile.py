@@ -17,6 +17,18 @@ def _normalize_allergens(values: list[str]) -> list[str]:
     return normalized
 
 
+def _normalize_cuisines(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    normalized: list[str] = []
+    for item in values:
+        cleaned = item.strip()
+        key = cleaned.lower()
+        if cleaned and key not in seen:
+            seen.add(key)
+            normalized.append(cleaned)
+    return normalized
+
+
 class ProfileBase(BaseModel):
     full_name: str | None = Field(default=None, max_length=255)
     city: str = Field(..., min_length=1, max_length=120)
@@ -25,6 +37,8 @@ class ProfileBase(BaseModel):
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
     diet: DietType
     allergens: list[str] = Field(default_factory=list)
+    preferred_cuisines: list[str] = Field(default_factory=list)
+    spice_preference: int | None = Field(default=None, ge=1, le=5)
     default_budget: int = Field(..., gt=0)
 
     @field_validator("city")
@@ -48,6 +62,11 @@ class ProfileBase(BaseModel):
     def validate_allergens(cls, value: list[str]) -> list[str]:
         return _normalize_allergens(value)
 
+    @field_validator("preferred_cuisines")
+    @classmethod
+    def validate_cuisines(cls, value: list[str]) -> list[str]:
+        return _normalize_cuisines(value)
+
 
 class ProfileUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -59,6 +78,8 @@ class ProfileUpdate(BaseModel):
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
     diet: DietType | None = None
     allergens: list[str] | None = None
+    preferred_cuisines: list[str] | None = None
+    spice_preference: int | None = Field(default=None, ge=1, le=5)
     default_budget: int | None = Field(default=None, gt=0)
 
     @field_validator("city")
@@ -86,6 +107,13 @@ class ProfileUpdate(BaseModel):
             return None
         return _normalize_allergens(value)
 
+    @field_validator("preferred_cuisines")
+    @classmethod
+    def validate_cuisines(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return _normalize_cuisines(value)
+
 
 class ProfileCompleteRequest(ProfileBase):
     model_config = ConfigDict(extra="forbid")
@@ -105,6 +133,8 @@ class ProfileResponse(BaseModel):
     longitude: float | None
     diet: DietType
     allergens: list[str]
+    preferred_cuisines: list[str] = Field(default_factory=list)
+    spice_preference: int | None = None
     default_budget: int
     created_at: datetime
     updated_at: datetime

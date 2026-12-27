@@ -13,6 +13,7 @@ _REDACTED_KEYS = {
     "authorization",
     "api_key",
     "gemini_api_key",
+    "groq_api_key",
     "jwt_secret_key",
     "secret",
 }

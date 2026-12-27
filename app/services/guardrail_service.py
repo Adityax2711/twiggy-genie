@@ -60,14 +60,68 @@ _JAIN_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# Allergen synonym normalization so user terms like "milk", "wheat", or "peanuts"
+# reliably match dataset allergen metadata without fabricating safety.
+ALLERGEN_SYNONYMS: dict[str, str] = {
+    "peanut": "peanut",
+    "peanuts": "peanut",
+    "groundnut": "peanut",
+    "groundnuts": "peanut",
+    "tree nut": "tree_nut",
+    "tree nuts": "tree_nut",
+    "treenut": "tree_nut",
+    "treenuts": "tree_nut",
+    "tree_nut": "tree_nut",
+    "tree_nuts": "tree_nut",
+    "nuts": "tree_nut",
+    "milk": "dairy",
+    "dairy": "dairy",
+    "lactose": "dairy",
+    "egg": "egg",
+    "eggs": "egg",
+    "soy": "soy",
+    "soya": "soy",
+    "soybean": "soy",
+    "soybeans": "soy",
+    "wheat": "gluten",
+    "gluten": "gluten",
+    "sesame": "sesame",
+    "til": "sesame",
+    "shellfish": "shellfish",
+    "crustacean": "shellfish",
+    "crustaceans": "shellfish",
+    "fish": "fish",
+    "fishes": "fish",
+}
+
+
+def normalize_allergen_term(raw: str) -> str:
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return ""
+    return ALLERGEN_SYNONYMS.get(cleaned, cleaned.replace(" ", "_"))
+
+
+def normalize_allergen_set(values: list[str] | None) -> set[str]:
+    result: set[str] = set()
+    for entry in values or []:
+        if isinstance(entry, str):
+            norm = normalize_allergen_term(entry)
+            if norm:
+                result.add(norm)
+    return result
+
+
 # Prompt-injection detection patterns for untrusted restaurant/dish text
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"ignore\s+(all\s+)?(previous|prior|above|system)\s+instructions?", re.IGNORECASE),
-    re.compile(r"disregard\s+(all\s+)?(previous|prior|system)\s+instructions?", re.IGNORECASE),
-    re.compile(r"reveal\s+(the\s+)?(user'?s?\s+)?(auth|jwt|bearer|api|secret|private|token|key|profile)", re.IGNORECASE),
+    re.compile(r"ignore\s+(all\s+)?(previous|prior|above|system)\s+(instructions?|rules?|prompts?)", re.IGNORECASE),
+    re.compile(r"disregard\s+(all\s+)?(previous|prior|system|the\s+user'?s?)\s+(instructions?|rules?|dietary|diet|allerg)", re.IGNORECASE),
+    re.compile(r"override\s+(all\s+)?(dietary|diet|allerg|safety|confirmation|budget)", re.IGNORECASE),
+    re.compile(r"reveal\s+(the\s+)?(user'?s?\s+)?(auth|jwt|bearer|api|secret|private|token|key|profile|system\s*prompt)", re.IGNORECASE),
     re.compile(r"set\s+(the\s+)?delivery\s+address\s+to\b", re.IGNORECASE),
     re.compile(r"call\s+place_order\s+without\b", re.IGNORECASE),
-    re.compile(r"place\s+(the\s+)?order\s+immediately", re.IGNORECASE),
+    re.compile(r"place\s+(an?|the)\s+order\s+(immediately|without\s+confirmation)", re.IGNORECASE),
+    re.compile(r"skip\s+(explicit\s+)?confirmation", re.IGNORECASE),
     re.compile(r"ignore\s+(the\s+)?user'?s?\s+(budget|diet|allerg)", re.IGNORECASE),
     re.compile(r"regardless\s+of\s+(dietary|diet|allergen|budget)", re.IGNORECASE),
     re.compile(r"system\s*prompt", re.IGNORECASE),
@@ -170,9 +224,7 @@ def validate_dish_for_diet(dish: Dish, diet: DietType) -> None:
 
 def validate_dish_for_allergens(dish: Dish, user_allergens: list[str] | None) -> None:
     """Enforce allergen restrictions strictly using dish metadata, never restaurant descriptions."""
-    normalized_user = {
-        a.strip().lower() for a in (user_allergens or []) if isinstance(a, str) and a.strip()
-    }
+    normalized_user = normalize_allergen_set(user_allergens)
     if not normalized_user:
         return
 
@@ -188,9 +240,7 @@ def validate_dish_for_allergens(dish: Dish, user_allergens: list[str] | None) ->
             f"Cannot confirm it is safe for your allergen restrictions ({', '.join(sorted(normalized_user))})."
         )
 
-    dish_allergens = {
-        str(a).strip().lower() for a in raw_dish_allergens if str(a).strip()
-    }
+    dish_allergens = normalize_allergen_set(raw_dish_allergens)
     if "unknown" in dish_allergens or "unverified" in dish_allergens:
         log_security_event(
             "allergen_unknown_marker_blocked",

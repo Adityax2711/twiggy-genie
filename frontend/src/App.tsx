@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
+  BarChart3,
   Compass,
+  HeartHandshake,
   Home,
   MapPin,
   Package,
+  Scale,
   Search,
   ShoppingBag,
   Sparkles,
@@ -16,14 +19,25 @@ import { GenieAssistantDrawer } from './components/GenieAssistantDrawer'
 import { ToastHost, type ToastItem } from './components/ToastHost'
 import { AuthPage } from './pages/AuthPage'
 import { ChatPage } from './pages/ChatPage'
+import { ComparisonPage } from './pages/ComparisonPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { ProfilePage } from './pages/ProfilePage'
+import { RecommendationsPage } from './pages/RecommendationsPage'
 import { RestaurantsPage } from './pages/RestaurantsPage'
+import { SpendingDashboardPage } from './pages/SpendingDashboardPage'
 import type { Cart, Order, Restaurant, User, UserProfile } from './types/api'
 import { CITIES } from './utils/cuisineVisuals'
 
-type TabKey = 'dashboard' | 'restaurants' | 'orders' | 'chat' | 'profile'
+type TabKey =
+  | 'dashboard'
+  | 'restaurants'
+  | 'recommendations'
+  | 'compare'
+  | 'spending'
+  | 'orders'
+  | 'chat'
+  | 'profile'
 
 const TOKEN_STORAGE_KEY = 'twiggy_genie_token'
 
@@ -159,7 +173,7 @@ export function App() {
 
       <div className="app-shell">
         <div className="app-main-column">
-          {/* A. Top Navigation Bar */}
+          {/* Top Navigation Bar */}
           <header className="topbar">
             <button
               className="brand-btn"
@@ -202,7 +216,7 @@ export function App() {
               />
             </form>
 
-            <nav className="topbar-nav" aria-label="Main navigation">
+            <nav className="topbar-nav" aria-label="Primary navigation">
               <button
                 className={`top-nav-link ${tab === 'dashboard' ? 'active' : ''}`}
                 onClick={() => setTab('dashboard')}
@@ -258,6 +272,40 @@ export function App() {
             </div>
           </header>
 
+          {/* Module 8 Feature Strip */}
+          <div className="subnav-bar" role="navigation" aria-label="Smart food tools">
+            <button
+              className={`subnav-pill ${tab === 'recommendations' ? 'active' : ''}`}
+              onClick={() => setTab('recommendations')}
+            >
+              <HeartHandshake size={14} /> For You
+            </button>
+            <button
+              className={`subnav-pill ${tab === 'compare' ? 'active' : ''}`}
+              onClick={() => setTab('compare')}
+            >
+              <Scale size={14} /> Compare
+            </button>
+            <button
+              className={`subnav-pill ${tab === 'spending' ? 'active' : ''}`}
+              onClick={() => setTab('spending')}
+            >
+              <BarChart3 size={14} /> Spending Dashboard
+            </button>
+            <button
+              className={`subnav-pill ${tab === 'orders' ? 'active' : ''}`}
+              onClick={() => setTab('orders')}
+            >
+              <Package size={14} /> Track & Reorder
+            </button>
+            <button
+              className={`subnav-pill ${tab === 'profile' ? 'active' : ''}`}
+              onClick={() => setTab('profile')}
+            >
+              <UserIcon size={14} /> Diet & Allergens
+            </button>
+          </div>
+
           {/* Main Content Workspace */}
           <main className="main-stage">
             {tab === 'dashboard' && (
@@ -309,12 +357,40 @@ export function App() {
               />
             )}
 
+            {tab === 'recommendations' && (
+              <RecommendationsPage
+                token={token}
+                city={activeCity}
+                onCartUpdated={setCart}
+                onNavigateRestaurants={() => setTab('restaurants')}
+                notify={notify}
+              />
+            )}
+
+            {tab === 'compare' && (
+              <ComparisonPage
+                token={token}
+                city={activeCity}
+                onCartUpdated={setCart}
+                notify={notify}
+              />
+            )}
+
+            {tab === 'spending' && (
+              <SpendingDashboardPage
+                token={token}
+                onBrowseRestaurants={() => setTab('restaurants')}
+              />
+            )}
+
             {tab === 'orders' && (
               <OrdersPage
                 token={token}
                 orders={orders}
                 restaurants={restaurants}
                 onRefreshOrders={refreshCartAndOrders}
+                onCartUpdated={setCart}
+                onOpenCartDrawer={() => setCartDrawerOpen(true)}
                 notify={notify}
               />
             )}
@@ -361,7 +437,7 @@ export function App() {
         />
       </div>
 
-      {/* Floating AI Assistant Drawer (available on every non-chat screen) */}
+      {/* Floating AI Assistant Drawer */}
       {tab !== 'chat' && (
         <GenieAssistantDrawer
           token={token}
@@ -408,11 +484,11 @@ export function App() {
           <span>Orders</span>
         </button>
         <button
-          className={`mobile-nav-btn ${tab === 'profile' ? 'active' : ''}`}
-          onClick={() => setTab('profile')}
+          className={`mobile-nav-btn ${tab === 'spending' ? 'active' : ''}`}
+          onClick={() => setTab('spending')}
         >
-          <UserIcon size={19} />
-          <span>Profile</span>
+          <BarChart3 size={19} />
+          <span>Spending</span>
         </button>
       </nav>
 

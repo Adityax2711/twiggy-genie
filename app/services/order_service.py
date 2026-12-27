@@ -340,6 +340,7 @@ def list_user_orders(
         base_stmt.options(
             selectinload(Order.items),
             selectinload(Order.status_history),
+            selectinload(Order.restaurant),
         )
         .order_by(Order.created_at.desc())
         .limit(limit)
@@ -380,3 +381,177 @@ def transition_order_status(
     )
     db.commit()
     return _load_user_order(db, user_id, order.id)
+
+
+def reorder_previous_order_to_cart(
+    db: Session,
+    user_id: UUID,
+    order_id: UUID,
+    *,
+    replace_existing_cart: bool = True,
+) -> dict:
+    """Revalidate a previous authenticated order and load eligible dishes into the cart.
+
+    Never places an order automatically. Always rechecks:
+    - order ownership
+    - restaurant open status
+    - dish availability
+    - current DB prices (reporting price differences)
+    - current user dietary & allergen guardrails
+    """
+    from app.models.dish import Dish
+    from app.services.cart_service import clear_cart, get_cart_view
+    from app.services.guardrail_service import GuardrailViolationError
+
+    order = _load_user_order(db, user_id, order_id)
+    restaurant = db.get(Restaurant, order.restaurant_id)
+    if restaurant is None:
+        raise RestaurantClosedError(
+            f"Restaurant '{order.restaurant_id}' is no longer available."
+        )
+    if not restaurant.is_open:
+        raise RestaurantClosedError(
+            f"Restaurant '{restaurant.name}' ({restaurant.id}) is currently closed and cannot accept reorders."
+        )
+
+    profile = db.execute(
+        select(UserProfile).where(UserProfile.user_id == user_id)
+    ).scalar_one_or_none()
+
+    added_items: list[dict] = []
+    skipped_items: list[dict] = []
+    price_changes: list[dict] = []
+    eligible_entries: list[tuple[Dish, int]] = []
+
+    for hist_item in order.items:
+        dish = db.get(Dish, hist_item.dish_id)
+        if dish is None:
+            skipped_items.append(
+                {
+                    "dish_id": hist_item.dish_id,
+                    "dish_name": hist_item.dish_name,
+                    "reason": "Dish is no longer on the menu.",
+                }
+            )
+            continue
+        if not dish.is_available:
+            skipped_items.append(
+                {
+                    "dish_id": dish.id,
+                    "dish_name": dish.name,
+                    "reason": "Currently out of stock / unavailable.",
+                }
+            )
+            continue
+        try:
+            validate_dish_for_profile(dish, profile)
+        except GuardrailViolationError as exc:
+            skipped_items.append(
+                {
+                    "dish_id": dish.id,
+                    "dish_name": dish.name,
+                    "reason": str(exc),
+                }
+            )
+            continue
+
+        if dish.price != hist_item.unit_price:
+            price_changes.append(
+                {
+                    "dish_id": dish.id,
+                    "dish_name": dish.name,
+                    "previous_price": hist_item.unit_price,
+                    "current_price": dish.price,
+                }
+            )
+
+        eligible_entries.append((dish, hist_item.quantity))
+
+    # Only clear or mutate the existing cart if at least one dish can be safely re-added.
+    if not eligible_entries:
+        cart_view = get_cart_view(db, user_id)
+        return {
+            "order_id": str(order.id),
+            "restaurant_id": restaurant.id,
+            "restaurant_name": restaurant.name,
+            "cart": cart_view.model_dump(mode="json"),
+            "added_items": [],
+            "skipped_items": skipped_items,
+            "price_changes": [],
+            "warnings": [
+                "No items from this previous order could be re-added due to availability or current safety restrictions. Your existing cart was preserved."
+            ],
+        }
+
+    if replace_existing_cart:
+        clear_cart(db, user_id)
+
+    cart = db.execute(
+        select(Cart)
+        .where(Cart.user_id == user_id)
+        .options(selectinload(Cart.items))
+    ).scalar_one_or_none()
+    if cart is None:
+        cart = Cart(user_id=user_id, restaurant_id=restaurant.id)
+        db.add(cart)
+        db.flush()
+    elif cart.items and cart.restaurant_id != restaurant.id:
+        from app.services.cart_service import DifferentRestaurantCartError
+
+        raise DifferentRestaurantCartError(
+            f"Cart already contains items from restaurant '{cart.restaurant_id}'. "
+            "Set replace_existing_cart=true or clear your cart before reordering."
+        )
+    else:
+        cart.restaurant_id = restaurant.id
+
+    existing_by_dish = {ci.dish_id: ci for ci in cart.items}
+
+    for dish, qty in eligible_entries:
+        if dish.id in existing_by_dish:
+            existing_by_dish[dish.id].quantity = min(
+                50, existing_by_dish[dish.id].quantity + qty
+            )
+        else:
+            new_ci = CartItem(
+                cart_id=cart.id,
+                dish_id=dish.id,
+                quantity=min(50, qty),
+            )
+            db.add(new_ci)
+            existing_by_dish[dish.id] = new_ci
+
+        added_items.append(
+            {
+                "dish_id": dish.id,
+                "dish_name": dish.name,
+                "quantity": qty,
+                "current_unit_price": dish.price,
+            }
+        )
+
+    db.commit()
+    cart_view = get_cart_view(db, user_id)
+    warnings: list[str] = []
+    if skipped_items:
+        warnings.append(
+            f"{len(skipped_items)} item(s) could not be re-added due to availability or current safety restrictions."
+        )
+    if price_changes:
+        warnings.append(
+            f"{len(price_changes)} item(s) changed price since your previous order. Current menu prices apply."
+        )
+    warnings.append(
+        "Items were added to your cart for review. Please preview and explicitly confirm before placing."
+    )
+
+    return {
+        "order_id": str(order.id),
+        "restaurant_id": restaurant.id,
+        "restaurant_name": restaurant.name,
+        "cart": cart_view.model_dump(mode="json"),
+        "added_items": added_items,
+        "skipped_items": skipped_items,
+        "price_changes": price_changes,
+        "warnings": warnings,
+    }

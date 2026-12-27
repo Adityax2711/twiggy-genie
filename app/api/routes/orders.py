@@ -9,14 +9,28 @@ from app.models.enums import OrderStatus
 from app.models.user import User
 from app.schemas.order import (
     OrderCancelRequest,
+    OrderConfirmRequest,
     OrderCreateRequest,
     OrderListResponse,
     OrderPreviewRequest,
     OrderPreviewResponse,
     OrderResponse,
     OrderStatusUpdateRequest,
+    ReorderRequest,
 )
-from app.services.cart_service import DishUnavailableError, RestaurantClosedError
+from app.services.cart_service import (
+    DifferentRestaurantCartError,
+    DishUnavailableError,
+    RestaurantClosedError,
+)
+from app.services.confirmation_service import (
+    ConfirmationAlreadyUsedError,
+    ConfirmationCartChangedError,
+    ConfirmationExpiredError,
+    ConfirmationNotFoundError,
+    consume_confirmation_and_place_order,
+    create_order_confirmation,
+)
 from app.services.guardrail_service import (
     GuardrailViolationError,
     HighValueOrderConfirmationRequiredError,
@@ -30,6 +44,7 @@ from app.services.order_service import (
     get_user_order,
     list_user_orders,
     preview_order,
+    reorder_previous_order_to_cart,
     transition_order_status,
 )
 
@@ -48,7 +63,14 @@ def preview_user_order(
 ) -> OrderPreviewResponse:
     request_data = payload if payload is not None else OrderPreviewRequest()
     try:
-        return preview_order(db, current_user.id, request_data)
+        if not request_data.issue_confirmation:
+            return preview_order(db, current_user.id, request_data)
+        preview, confirmation = create_order_confirmation(
+            db, current_user.id, request_data
+        )
+        preview.confirmation_id = confirmation.id
+        preview.expires_at = confirmation.expires_at
+        return preview
     except (EmptyCartError, InvalidPromoCodeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -67,6 +89,59 @@ def preview_user_order(
 
 
 @router.post(
+    "/confirm",
+    response_model=OrderResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def confirm_order(
+    payload: OrderConfirmRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OrderResponse:
+    """Strictly require and atomically consume a server-issued confirmation_id."""
+    try:
+        order = consume_confirmation_and_place_order(
+            db,
+            current_user.id,
+            payload.confirmation_id,
+            confirm_high_value=payload.confirm_high_value,
+            notes=payload.notes,
+        )
+    except ConfirmationNotFoundError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except (
+        ConfirmationExpiredError,
+        ConfirmationAlreadyUsedError,
+        ConfirmationCartChangedError,
+        RestaurantClosedError,
+        DishUnavailableError,
+        HighValueOrderConfirmationRequiredError,
+    ) as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except (EmptyCartError, InvalidPromoCodeError) as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except GuardrailViolationError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    return OrderResponse.model_validate(order)
+
+
+@router.post(
     "",
     response_model=OrderResponse,
     status_code=status.HTTP_201_CREATED,
@@ -78,22 +153,43 @@ def place_order(
 ) -> OrderResponse:
     request_data = payload if payload is not None else OrderCreateRequest()
     try:
-        order = create_order_from_cart(db, current_user.id, request_data)
+        if request_data.confirmation_id:
+            order = consume_confirmation_and_place_order(
+                db,
+                current_user.id,
+                request_data.confirmation_id,
+                confirm_high_value=request_data.confirm_high_value,
+                notes=request_data.notes,
+            )
+        else:
+            order = create_order_from_cart(db, current_user.id, request_data)
+    except ConfirmationNotFoundError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
     except (EmptyCartError, InvalidPromoCodeError) as exc:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
     except (
+        ConfirmationExpiredError,
+        ConfirmationAlreadyUsedError,
+        ConfirmationCartChangedError,
         RestaurantClosedError,
         DishUnavailableError,
         HighValueOrderConfirmationRequiredError,
     ) as exc:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
     except GuardrailViolationError as exc:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
@@ -142,6 +238,36 @@ def read_order(
             detail=str(exc),
         ) from exc
     return OrderResponse.model_validate(order)
+
+
+@router.post(
+    "/{order_id}/reorder",
+    status_code=status.HTTP_200_OK,
+)
+def reorder_order(
+    order_id: UUID,
+    payload: ReorderRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    request_data = payload if payload is not None else ReorderRequest()
+    try:
+        return reorder_previous_order_to_cart(
+            db,
+            current_user.id,
+            order_id,
+            replace_existing_cart=request_data.replace_existing_cart,
+        )
+    except OrderNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except (RestaurantClosedError, DifferentRestaurantCartError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post(

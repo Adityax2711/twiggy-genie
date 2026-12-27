@@ -15,11 +15,27 @@ class OrderPreviewRequest(BaseModel):
     delivery_address: str | None = Field(default=None, max_length=1000)
     delivery_latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
     delivery_longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    issue_confirmation: bool = True
 
 
 class OrderCreateRequest(OrderPreviewRequest):
     notes: str | None = Field(default=None, max_length=500)
     confirm_high_value: bool = False
+    confirmation_id: str | None = Field(default=None, max_length=128)
+
+
+class OrderConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_id: str = Field(..., min_length=4, max_length=128)
+    notes: str | None = Field(default=None, max_length=500)
+    confirm_high_value: bool = False
+
+
+class ReorderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    replace_existing_cart: bool = True
 
 
 class OrderLinePreview(BaseModel):
@@ -47,6 +63,8 @@ class OrderPreviewResponse(BaseModel):
     exceeds_user_budget: bool = False
     requires_high_value_confirmation: bool = False
     budget_warnings: list[str] = Field(default_factory=list)
+    confirmation_id: str | None = None
+    expires_at: datetime | None = None
 
 
 class OrderItemResponse(BaseModel):

@@ -162,12 +162,15 @@ class GroqClient:
         candidate_models = self._candidate_models()
 
         data: dict[str, Any] = {}
+        used_model = self.model
         last_rate_limit_wait: float | None = None
+        last_tool_use_error = False
 
         # Try each candidate model (each has its own independent Groq TPM/RPD bucket).
         # If all hit a brief TPM 429, wait once (up to 6s) and retry the primary model.
         for cycle in range(2):
             rate_limited_all = True
+            last_tool_use_error = False
             for model_name in candidate_models:
                 body: dict[str, Any] = {
                     "model": model_name,
@@ -210,6 +213,15 @@ class GroqClient:
                         break
 
                     rate_limited_all = False
+                    if resp.status_code in (401, 403):
+                        raise GeminiAPIError(
+                            "AI service authentication failed. Verify that GROQ_API_KEY is valid."
+                        )
+                    if resp.status_code == 400 and "tool_use_failed" in resp.text:
+                        last_tool_use_error = True
+                        # Some Groq models intermittently emit malformed tool call JSON;
+                        # fall through immediately to the next candidate model.
+                        break
                     if resp.status_code in (500, 502, 503, 504) and attempt < max_attempts:
                         time.sleep(float(attempt))
                         continue
@@ -219,6 +231,7 @@ class GroqClient:
                         )
 
                     data = resp.json()
+                    used_model = model_name
                     break
 
                 if data:
@@ -226,6 +239,11 @@ class GroqClient:
 
             if data:
                 break
+
+            if last_tool_use_error and not rate_limited_all:
+                raise GeminiAPIError(
+                    "AI service failed to generate a response. Please try again."
+                )
 
             if rate_limited_all:
                 if cycle == 0 and last_rate_limit_wait is not None and last_rate_limit_wait <= 6.0:
@@ -235,9 +253,21 @@ class GroqClient:
                     "AI service is currently rate-limited. Please wait a moment and try again."
                 )
 
+        usage = data.get("usage") or {}
+        prompt_tokens = int(usage["prompt_tokens"]) if "prompt_tokens" in usage and usage["prompt_tokens"] is not None else None
+        completion_tokens = int(usage["completion_tokens"]) if "completion_tokens" in usage and usage["completion_tokens"] is not None else None
+        total_tokens = int(usage["total_tokens"]) if "total_tokens" in usage and usage["total_tokens"] is not None else None
+
         choices = data.get("choices") or []
         if not choices:
-            return LLMTurnResponse(text="")
+            return LLMTurnResponse(
+                text="",
+                provider="groq",
+                model=used_model,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+            )
 
         message = choices[0].get("message") or {}
         content_text = (message.get("content") or "").strip()
@@ -261,6 +291,11 @@ class GroqClient:
             text=content_text,
             function_calls=function_calls,
             text_chunks=chunks,
+            provider="groq",
+            model=used_model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
         )
 
     async def generate_turn(

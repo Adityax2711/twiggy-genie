@@ -7,11 +7,12 @@ import {
   MapPin,
   PackageCheck,
   RefreshCw,
+  RotateCcw,
   Truck,
   XCircle,
 } from 'lucide-react'
 import { api } from '../api/client'
-import type { Order, OrderStatus, Restaurant } from '../types/api'
+import type { Cart, Order, OrderStatus, Restaurant } from '../types/api'
 import { formatINR } from '../utils/cuisineVisuals'
 
 interface OrdersPageProps {
@@ -19,6 +20,8 @@ interface OrdersPageProps {
   orders: Order[]
   restaurants: Restaurant[]
   onRefreshOrders: () => Promise<void>
+  onCartUpdated: (cart: Cart) => void
+  onOpenCartDrawer: () => void
   notify: (msg: string, type?: 'success' | 'error') => void
 }
 
@@ -57,9 +60,17 @@ export function OrdersPage({
   orders,
   restaurants,
   onRefreshOrders,
+  onCartUpdated,
+  onOpenCartDrawer,
   notify,
 }: OrdersPageProps) {
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [reorderNotice, setReorderNotice] = useState<{
+    orderId: string
+    warnings: string[]
+    skipped: { dish_name: string; reason: string }[]
+    priceChanges: { dish_name: string; previous_price: number; current_price: number }[]
+  } | null>(null)
 
   const restaurantNames = useMemo(
     () => new Map(restaurants.map((r) => [r.id, r.name])),
@@ -89,6 +100,36 @@ export function OrdersPage({
       notify('Order cancelled')
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not cancel order', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleReorder = async (order: Order) => {
+    setBusyId(order.id)
+    setReorderNotice(null)
+    try {
+      const res = await api.reorderOrder(token, order.id, true)
+      onCartUpdated(res.cart)
+      if (res.skipped_items.length || res.price_changes.length) {
+        setReorderNotice({
+          orderId: order.id,
+          warnings: res.warnings,
+          skipped: res.skipped_items,
+          priceChanges: res.price_changes,
+        })
+      }
+      notify(
+        res.added_items.length
+          ? `Added ${res.added_items.length} revalidated dish(es) to cart — review before placing.`
+          : 'No items from this order could be added right now.',
+        res.added_items.length ? 'success' : 'error',
+      )
+      if (res.added_items.length) {
+        onOpenCartDrawer()
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not reorder meal', 'error')
     } finally {
       setBusyId(null)
     }
@@ -238,6 +279,13 @@ export function OrdersPage({
                 </div>
 
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    className="btn btn-subtle btn-sm btn-pill"
+                    disabled={busyId === order.id}
+                    onClick={() => handleReorder(order)}
+                  >
+                    <RotateCcw size={14} /> Reorder to Cart
+                  </button>
                   {nextStatus && (
                     <button
                       className="btn btn-primary btn-sm btn-pill"
@@ -257,6 +305,22 @@ export function OrdersPage({
                     </button>
                   )}
                 </div>
+
+                {reorderNotice && reorderNotice.orderId === order.id && (
+                  <div className="cart-warning-box" style={{ flexDirection: 'column', gap: 6 }}>
+                    {reorderNotice.skipped.map((s, i) => (
+                      <div key={`sk-${i}`}>
+                        <strong>Skipped {s.dish_name}:</strong> {s.reason}
+                      </div>
+                    ))}
+                    {reorderNotice.priceChanges.map((pc, i) => (
+                      <div key={`pc-${i}`}>
+                        <strong>Price updated for {pc.dish_name}:</strong>{' '}
+                        {formatINR(pc.previous_price)} → {formatINR(pc.current_price)}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )
           })}

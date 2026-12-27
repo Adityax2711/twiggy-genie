@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { LogOut, Save, ShieldCheck } from 'lucide-react'
 import { api } from '../api/client'
 import type { DietType, User, UserProfile } from '../types/api'
-import { CITIES, formatINR, getDietLabel } from '../utils/cuisineVisuals'
+import { CITIES, CUISINES, formatINR, getDietLabel } from '../utils/cuisineVisuals'
 
 interface ProfilePageProps {
   token: string
@@ -29,6 +29,12 @@ export function ProfilePage({
   const [diet, setDiet] = useState<DietType>(profile?.diet || 'veg')
   const [budget, setBudget] = useState(profile?.default_budget || 500)
   const [allergens, setAllergens] = useState<string[]>(profile?.allergens || [])
+  const [preferredCuisines, setPreferredCuisines] = useState<string[]>(
+    profile?.preferred_cuisines || [],
+  )
+  const [spicePreference, setSpicePreference] = useState<string>(
+    profile?.spice_preference ? String(profile.spice_preference) : '',
+  )
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -39,10 +45,18 @@ export function ProfilePage({
     setDiet(profile.diet)
     setBudget(profile.default_budget)
     setAllergens(profile.allergens)
+    setPreferredCuisines(profile.preferred_cuisines || [])
+    setSpicePreference(profile.spice_preference ? String(profile.spice_preference) : '')
   }, [profile])
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]))
+  }
+
+  const toggleCuisine = (c: string) => {
+    setPreferredCuisines((prev) =>
+      prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c],
+    )
   }
 
   const handleSave = async (e: FormEvent) => {
@@ -55,6 +69,8 @@ export function ProfilePage({
         address: address || null,
         diet,
         allergens,
+        preferred_cuisines: preferredCuisines,
+        spice_preference: spicePreference ? Number(spicePreference) : null,
         default_budget: budget,
       })
       onProfileUpdated(updated)
@@ -200,6 +216,52 @@ export function ProfilePage({
               )
             })}
           </div>
+        </div>
+
+        <div>
+          <label className="field-label">Preferred Cuisines</label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {CUISINES.map((c) => {
+              const active = preferredCuisines.includes(c.name)
+              return (
+                <button
+                  key={c.name}
+                  type="button"
+                  className="pill"
+                  style={{
+                    padding: '6px 12px',
+                    border: active
+                      ? '1.5px solid var(--green)'
+                      : '1px solid var(--border-strong)',
+                    background: active ? 'var(--green-soft)' : 'var(--bg)',
+                    color: active ? 'var(--green-dark)' : 'var(--text-secondary)',
+                  }}
+                  onClick={() => toggleCuisine(c.name)}
+                >
+                  {c.name}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="field-label" htmlFor="profile-spice">
+            Preferred Spice Level (1 = Mild, 5 = Extra Spicy)
+          </label>
+          <select
+            id="profile-spice"
+            className="select"
+            value={spicePreference}
+            onChange={(e) => setSpicePreference(e.target.value)}
+          >
+            <option value="">No preference</option>
+            <option value="1">1 — Mild</option>
+            <option value="2">2 — Gentle</option>
+            <option value="3">3 — Medium</option>
+            <option value="4">4 — Spicy</option>
+            <option value="5">5 — Extra Spicy</option>
+          </select>
         </div>
 
         <button

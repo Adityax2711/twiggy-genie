@@ -4,10 +4,16 @@ import type {
   ConversationSummary,
   DietType,
   Dish,
+  DishComparisonResponse,
   Order,
   OrderPreview,
   OrderStatus,
+  RecommendationsResponse,
+  RecommendedDish,
+  ReorderResult,
   Restaurant,
+  RestaurantComparisonResponse,
+  SpendingDashboardResponse,
   SSEEvent,
   User,
   UserProfile,
@@ -20,8 +26,7 @@ function resolveApiBase(): string {
   if (configured) {
     return configured.replace(/\/+$/, '')
   }
-  // If opened on the legacy frontend-only Vercel alias, route API calls to the
-  // full-stack Vercel Services backend so requests never return 404.
+
   if (typeof window !== 'undefined' && window.location.hostname === 'twiggy-genie.vercel.app') {
     return PRODUCTION_API_URL
   }
@@ -135,7 +140,17 @@ export const api = {
   updateProfile: (
     token: string,
     payload: Partial<
-      Pick<UserProfile, 'full_name' | 'city' | 'address' | 'diet' | 'allergens' | 'default_budget'>
+      Pick<
+        UserProfile,
+        | 'full_name'
+        | 'city'
+        | 'address'
+        | 'diet'
+        | 'allergens'
+        | 'preferred_cuisines'
+        | 'spice_preference'
+        | 'default_budget'
+      >
     >,
   ) =>
     apiFetch<UserProfile>(
@@ -195,23 +210,128 @@ export const api = {
     apiFetch<Cart>('/api/cart', { method: 'DELETE' }, token),
 
   // Orders
-  previewOrder: (token: string, promo_code?: string) =>
+  previewOrder: (token: string, promo_code?: string, issue_confirmation = true) =>
     apiFetch<OrderPreview>(
       '/api/orders/preview',
-      { method: 'POST', body: JSON.stringify(promo_code ? { promo_code } : {}) },
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(promo_code ? { promo_code } : {}),
+          issue_confirmation,
+        }),
+      },
       token,
     ),
   placeOrder: (
     token: string,
-    payload: { promo_code?: string; notes?: string; confirm_high_value?: boolean } = {},
+    payload: {
+      promo_code?: string
+      notes?: string
+      confirm_high_value?: boolean
+      confirmation_id?: string
+    } = {},
   ) =>
     apiFetch<Order>(
       '/api/orders',
       { method: 'POST', body: JSON.stringify(payload) },
       token,
     ),
+  confirmOrder: (
+    token: string,
+    payload: {
+      confirmation_id: string
+      notes?: string
+      confirm_high_value?: boolean
+    },
+  ) =>
+    apiFetch<Order>(
+      '/api/orders/confirm',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    ),
+  reorderOrder: (token: string, orderId: string, replace_existing_cart = true) =>
+    apiFetch<ReorderResult>(
+      `/api/orders/${orderId}/reorder`,
+      { method: 'POST', body: JSON.stringify({ replace_existing_cart }) },
+      token,
+    ),
   listOrders: (token: string) =>
     apiFetch<{ total: number; items: Order[] }>('/api/orders?limit=50', {}, token),
+
+  // Intelligence: Recommendations, Discovery, Comparison & Spending Analytics
+  getRecommendations: (token: string, params: { city?: string; limit_per_section?: number } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.city) qs.set('city', params.city)
+    if (params.limit_per_section) qs.set('limit_per_section', String(params.limit_per_section))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return apiFetch<RecommendationsResponse>(`/api/recommendations${suffix}`, {}, token)
+  },
+  discoverDishes: (
+    token: string,
+    params: {
+      city?: string
+      cuisine?: string
+      q?: string
+      max_price?: number
+      min_rating?: number
+      min_spice?: number
+      sort_by?: 'recommended' | 'cheapest' | 'rating' | 'fastest'
+      limit?: number
+    } = {},
+  ) => {
+    const qs = new URLSearchParams()
+    if (params.city) qs.set('city', params.city)
+    if (params.cuisine) qs.set('cuisine', params.cuisine)
+    if (params.q) qs.set('q', params.q)
+    if (params.max_price) qs.set('max_price', String(params.max_price))
+    if (params.min_rating) qs.set('min_rating', String(params.min_rating))
+    if (params.min_spice) qs.set('min_spice', String(params.min_spice))
+    if (params.sort_by) qs.set('sort_by', params.sort_by)
+    if (params.limit) qs.set('limit', String(params.limit))
+    return apiFetch<{
+      total_safe_matches: number
+      filtered_out_unsafe: number
+      sort_by: string
+      dishes: RecommendedDish[]
+    }>(`/api/discover/dishes?${qs.toString()}`, {}, token)
+  },
+  compareRestaurants: (
+    token: string,
+    params: { restaurant_ids?: string[]; city?: string; cuisine?: string; limit?: number } = {},
+  ) => {
+    const qs = new URLSearchParams()
+    if (params.restaurant_ids?.length) qs.set('restaurant_ids', params.restaurant_ids.join(','))
+    if (params.city) qs.set('city', params.city)
+    if (params.cuisine) qs.set('cuisine', params.cuisine)
+    if (params.limit) qs.set('limit', String(params.limit))
+    return apiFetch<RestaurantComparisonResponse>(
+      `/api/compare/restaurants?${qs.toString()}`,
+      {},
+      token,
+    )
+  },
+  compareDishes: (
+    token: string,
+    params: {
+      dish_ids?: string[]
+      q?: string
+      cuisine?: string
+      city?: string
+      max_price?: number
+      limit?: number
+    } = {},
+  ) => {
+    const qs = new URLSearchParams()
+    if (params.dish_ids?.length) qs.set('dish_ids', params.dish_ids.join(','))
+    if (params.q) qs.set('q', params.q)
+    if (params.cuisine) qs.set('cuisine', params.cuisine)
+    if (params.city) qs.set('city', params.city)
+    if (params.max_price) qs.set('max_price', String(params.max_price))
+    if (params.limit) qs.set('limit', String(params.limit))
+    return apiFetch<DishComparisonResponse>(`/api/compare/dishes?${qs.toString()}`, {}, token)
+  },
+  getSpendingDashboard: (token: string) =>
+    apiFetch<SpendingDashboardResponse>('/api/analytics/spending', {}, token),
   updateOrderStatus: (token: string, orderId: string, status: OrderStatus, note?: string) =>
     apiFetch<Order>(
       `/api/orders/${orderId}/status`,
