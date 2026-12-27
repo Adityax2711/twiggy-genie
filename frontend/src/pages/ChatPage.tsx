@@ -67,6 +67,8 @@ export function ChatPage({
   const [streamingText, setStreamingText] = useState('')
   const [liveTools, setLiveTools] = useState<LocalToolEvent[]>([])
   const endRef = useRef<HTMLDivElement | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   const city = profile?.city || 'Bengaluru'
   const suggestedChips = [
@@ -96,6 +98,9 @@ export function ChatPage({
 
   const openThread = async (id: string) => {
     setActiveId(id)
+    setCardsByMsgId({})
+    setStreamingText('')
+    setLiveTools([])
     try {
       const detail = await api.getConversation(token, id)
       setMessages(detail.messages)
@@ -107,8 +112,10 @@ export function ChatPage({
   const startNewChat = () => {
     setActiveId(null)
     setMessages([])
+    setCardsByMsgId({})
     setStreamingText('')
     setLiveTools([])
+    window.setTimeout(() => textareaRef.current?.focus(), 0)
   }
 
   const removeThread = async (id: string) => {
@@ -122,9 +129,23 @@ export function ChatPage({
     }
   }
 
+  const stopStreaming = () => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setStreaming(false)
+    setStreamingText('')
+    setLiveTools([])
+  }
+
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim()
     if (!trimmed || streaming) return
+
+    const controller = new AbortController()
+    abortRef.current = controller
+    const timeoutId = window.setTimeout(() => {
+      controller.abort()
+    }, 60000)
 
     const optimisticUser: ConversationMessage = {
       id: `local-user-${Date.now()}`,
@@ -134,6 +155,9 @@ export function ChatPage({
     }
     setMessages((prev) => [...prev, optimisticUser])
     setInput('')
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto'
+    }
     setStreaming(true)
     setStreamingText('')
     setLiveTools([])
@@ -219,17 +243,34 @@ export function ChatPage({
             setLiveTools([])
           }
         },
+        controller.signal,
       )
       await loadThreads()
       if (shouldSyncCommerce) {
         onSyncCommerceState()
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Streaming failed'
-      notify(msg, 'error')
+      const errMsg =
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Response stopped. You can send another message anytime.'
+          : err instanceof Error
+            ? err.message
+            : 'I could not reach Genie right now. Please try sending again.'
+      notify(errMsg, 'error')
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `local-err-${Date.now()}`,
+          role: 'assistant',
+          content: `⚠️ ${errMsg}`,
+          created_at: new Date().toISOString(),
+        },
+      ])
       setStreamingText('')
       setLiveTools([])
     } finally {
+      window.clearTimeout(timeoutId)
+      abortRef.current = null
       setStreaming(false)
     }
   }
@@ -344,10 +385,26 @@ export function ChatPage({
               </div>
               <h3 style={{ fontSize: '1.12rem' }}>Hi! I’m Twiggy Genie</h3>
               <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                Tell me what you feel like eating in English or Hinglish. I’ll search real
-                kitchens, check allergens, preview server totals, and only place an order once you
-                explicitly confirm.
+                Type anything below in English or Hinglish. I’ll search real kitchens, check
+                allergens, remember our conversation, preview server totals, and only place an order
+                once you explicitly confirm.
               </p>
+              <div className="welcome-chips-wrap">
+                <span className="welcome-chips-label">Optional quick starters</span>
+                <div className="prompt-chips welcome">
+                  {suggestedChips.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      className="prompt-chip"
+                      disabled={streaming}
+                      onClick={() => sendMessage(chip)}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -426,35 +483,53 @@ export function ChatPage({
           <div ref={endRef} />
         </div>
 
-        <div className="prompt-chips">
-          {suggestedChips.map((chip) => (
-            <button
-              key={chip}
-              type="button"
-              className="prompt-chip"
-              disabled={streaming}
-              onClick={() => sendMessage(chip)}
-            >
-              {chip}
-            </button>
-          ))}
-        </div>
-
         <form className="chat-composer" onSubmit={handleSubmit}>
-          <input
-            className="input"
-            placeholder="Ask Genie: e.g., Find veg South Indian food under ₹400..."
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            disabled={streaming}
-          />
-          <button
-            className="btn btn-primary btn-pill"
-            type="submit"
-            disabled={streaming || !input.trim()}
-          >
-            <Send size={15} /> Send
-          </button>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <textarea
+              ref={textareaRef}
+              className="input chat-textarea"
+              rows={1}
+              maxLength={4000}
+              aria-label="Message Twiggy Genie"
+              placeholder="Ask anything — cravings, diet, allergies, budget, Hinglish, or compare dishes..."
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value)
+                e.target.style.height = 'auto'
+                e.target.style.height = `${Math.min(e.target.scrollHeight, 130)}px`
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  if (!streaming && input.trim()) {
+                    sendMessage(input)
+                  }
+                }
+              }}
+            />
+            {input.length > 3500 && (
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', alignSelf: 'flex-end' }}>
+                {input.length} / 4000
+              </span>
+            )}
+          </div>
+          {streaming ? (
+            <button
+              className="btn btn-danger-soft btn-pill"
+              type="button"
+              onClick={stopStreaming}
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              className="btn btn-primary btn-pill"
+              type="submit"
+              disabled={!input.trim()}
+            >
+              <Send size={15} /> Send
+            </button>
+          )}
         </form>
       </div>
     </div>
