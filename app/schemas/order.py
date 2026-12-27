@@ -94,6 +94,7 @@ class OrderResponse(BaseModel):
     id: UUID
     user_id: UUID
     restaurant_id: str
+    restaurant_name: str | None = None
     status: OrderStatus
     subtotal: int
     delivery_fee: int

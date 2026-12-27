@@ -257,6 +257,8 @@ export const api = {
     ),
   listOrders: (token: string) =>
     apiFetch<{ total: number; items: Order[] }>('/api/orders?limit=50', {}, token),
+  getOrder: (token: string, orderId: string) =>
+    apiFetch<Order>(`/api/orders/${orderId}`, {}, token),
 
   // Intelligence: Recommendations, Discovery, Comparison & Spending Analytics
   getRecommendations: (token: string, params: { city?: string; limit_per_section?: number } = {}) => {

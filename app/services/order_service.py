@@ -249,6 +249,7 @@ def _load_user_order(db: Session, user_id: UUID, order_id: UUID) -> Order:
         .options(
             selectinload(Order.items),
             selectinload(Order.status_history),
+            selectinload(Order.restaurant),
         )
         .execution_options(populate_existing=True)
     )

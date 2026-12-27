@@ -56,6 +56,8 @@ export function App() {
   const [activeCity, setActiveCity] = useState<string>('Bengaluru')
   const [cart, setCart] = useState<Cart | null>(null)
   const [orders, setOrders] = useState<Order[]>([])
+  const [loadingOrders, setLoadingOrders] = useState(false)
+  const [ordersError, setOrdersError] = useState<string | null>(null)
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [loadingRestaurants, setLoadingRestaurants] = useState(false)
 
@@ -87,25 +89,41 @@ export function App() {
     setProfile(null)
     setCart(null)
     setOrders([])
+    setOrdersError(null)
+    setLoadingOrders(false)
     setAssistantOpen(false)
     setCartDrawerOpen(false)
   }, [])
 
   const refreshCartAndOrders = useCallback(async () => {
     if (!token) return
-    try {
-      const [c, o] = await Promise.all([api.getCart(token), api.listOrders(token)])
-      setCart(c)
-      setOrders(o.items)
-    } catch {
-      // ignore transient sync errors
+    setLoadingOrders(true)
+    setOrdersError(null)
+    const [cartRes, ordersRes] = await Promise.allSettled([
+      api.getCart(token),
+      api.listOrders(token),
+    ])
+    if (cartRes.status === 'fulfilled') {
+      setCart(cartRes.value)
     }
+    if (ordersRes.status === 'fulfilled') {
+      setOrders(ordersRes.value.items)
+    } else {
+      setOrdersError(
+        ordersRes.reason instanceof Error
+          ? ordersRes.reason.message
+          : 'Could not load order history. Please try again.',
+      )
+    }
+    setLoadingOrders(false)
   }, [token])
 
   useEffect(() => {
     if (!token) return
     let cancelled = false
     setLoadingRestaurants(true)
+    setLoadingOrders(true)
+    setOrdersError(null)
     Promise.all([
       api.me(token),
       api.getProfile(token),
@@ -129,7 +147,10 @@ export function App() {
         }
       })
       .finally(() => {
-        if (!cancelled) setLoadingRestaurants(false)
+        if (!cancelled) {
+          setLoadingRestaurants(false)
+          setLoadingOrders(false)
+        }
       })
     return () => {
       cancelled = true
@@ -462,10 +483,14 @@ export function App() {
               <OrdersPage
                 token={token}
                 orders={orders}
+                loadingOrders={loadingOrders}
+                ordersError={ordersError}
+                cart={cart}
                 restaurants={restaurants}
                 onRefreshOrders={refreshCartAndOrders}
                 onCartUpdated={setCart}
                 onOpenCartDrawer={() => setCartDrawerOpen(true)}
+                onBrowseRestaurants={() => setTab('restaurants')}
                 notify={notify}
               />
             )}

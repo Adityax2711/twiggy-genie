@@ -296,6 +296,7 @@ export interface Order {
   id: string
   user_id: string
   restaurant_id: string
+  restaurant_name?: string | null
   status: OrderStatus
   subtotal: number
   delivery_fee: number

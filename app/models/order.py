@@ -101,6 +101,11 @@ class Order(Base):
         order_by="OrderStatusHistory.changed_at",
     )
 
+    @property
+    def restaurant_name(self) -> str | None:
+        restaurant = self.__dict__.get("restaurant")
+        return restaurant.name if restaurant is not None else None
+
 
 class OrderItem(Base):
     __tablename__ = "order_items"
