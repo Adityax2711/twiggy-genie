@@ -353,3 +353,70 @@ def test_reorder_reapplies_current_dietary_restrictions(
     assert rdata["added_items"] == []
     assert len(rdata["skipped_items"]) == 1
     assert rdata["skipped_items"][0]["dish_id"] == nv_dish.id
+
+
+def test_cancel_order_rules_and_cross_user_prevention(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    headers_a = _create_guest(client, name="Cancel User A")
+    headers_b = _create_guest(client, name="Cancel User B")
+
+    with test_session_factory() as db:
+        rest, dish1, _ = _find_two_safe_veg_dishes_same_restaurant(db)
+
+    # 1. Pending order cancellation succeeds and updates status_history
+    assert client.post("/api/cart/items", headers=headers_a, json={"dish_id": dish1.id, "quantity": 1}).status_code == 200
+    pending_order = _place_via_preview_confirm(client, headers_a)
+    assert pending_order["status"] == "pending"
+
+    # Cross-user cancel attempt is rejected with 404 and leaves order pending
+    cross_cancel = client.post(
+        f"/api/orders/{pending_order['id']}/cancel",
+        headers=headers_b,
+        json={"note": "Unauthorized cancel"},
+    )
+    assert cross_cancel.status_code == 404
+    assert client.get(f"/api/orders/{pending_order['id']}", headers=headers_a).json()["status"] == "pending"
+
+    cancelled = client.post(
+        f"/api/orders/{pending_order['id']}/cancel",
+        headers=headers_a,
+        json={"note": "Ordered by mistake"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    cdata = cancelled.json()
+    assert cdata["status"] == "cancelled"
+    assert cdata["restaurant_name"] == rest.name
+    assert [h["to_status"] for h in cdata["status_history"]] == ["pending", "cancelled"]
+    assert cdata["status_history"][-1]["note"] == "Ordered by mistake"
+
+    # 2. Already-cancelled order cannot be cancelled again (409)
+    double_cancel = client.post(
+        f"/api/orders/{pending_order['id']}/cancel",
+        headers=headers_a,
+        json={"note": "Retry cancel"},
+    )
+    assert double_cancel.status_code == 409
+
+    # 3. Non-cancellable order (preparing) cannot be cancelled (409)
+    assert client.post("/api/cart/items", headers=headers_a, json={"dish_id": dish1.id, "quantity": 1}).status_code == 200
+    prep_order = _place_via_preview_confirm(client, headers_a)
+    assert client.post(
+        f"/api/orders/{prep_order['id']}/status",
+        headers=headers_a,
+        json={"status": "confirmed"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/orders/{prep_order['id']}/status",
+        headers=headers_a,
+        json={"status": "preparing"},
+    ).status_code == 200
+
+    blocked = client.post(
+        f"/api/orders/{prep_order['id']}/cancel",
+        headers=headers_a,
+        json={"note": "Too late"},
+    )
+    assert blocked.status_code == 409
+    assert client.get(f"/api/orders/{prep_order['id']}", headers=headers_a).json()["status"] == "preparing"

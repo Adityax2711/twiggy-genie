@@ -72,6 +72,22 @@ function isActiveOrder(status: OrderStatus): boolean {
   return status !== 'delivered' && status !== 'cancelled'
 }
 
+function getCancelDisabledReason(status: OrderStatus): string | null {
+  switch (status) {
+    case 'pending':
+    case 'confirmed':
+      return null
+    case 'preparing':
+      return 'Kitchen has already started preparing this order.'
+    case 'out_for_delivery':
+      return 'Order is already out for delivery and cannot be cancelled.'
+    case 'delivered':
+      return 'Delivered orders cannot be cancelled.'
+    case 'cancelled':
+      return 'This order has already been cancelled.'
+  }
+}
+
 export function OrdersPage({
   token,
   orders,
@@ -92,6 +108,8 @@ export function OrdersPage({
   const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null)
   const [detailError, setDetailError] = useState<Record<string, string>>({})
   const [conflictOrder, setConflictOrder] = useState<Order | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
+  const [cancelNote, setCancelNote] = useState('')
   const [reorderNotice, setReorderNotice] = useState<{
     orderId: string
     restaurantName: string
@@ -176,15 +194,29 @@ export function OrdersPage({
     }
   }
 
-  const handleCancel = async (order: Order) => {
-    setBusyId(order.id)
+  const openCancelDialog = (order: Order) => {
+    setCancelTarget(order)
+    setCancelNote('')
+  }
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget) return
+    const target = cancelTarget
+    const reason = cancelNote.trim() || 'Cancelled from dashboard'
+    setBusyId(target.id)
     try {
-      const updated = await api.cancelOrder(token, order.id, 'Cancelled from dashboard')
-      setDetailCache((prev) => ({ ...prev, [order.id]: updated }))
+      const updated = await api.cancelOrder(token, target.id, reason)
+      setDetailCache((prev) => ({ ...prev, [target.id]: updated }))
+      setCancelTarget(null)
+      setCancelNote('')
       await onRefreshOrders()
-      notify('Order cancelled')
+      notify(`Order #${target.id.slice(0, 8)} from ${getRestaurantName(target)} cancelled.`)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not cancel order', 'error')
+      const message = err instanceof Error ? err.message : 'Could not cancel order'
+      notify(message, 'error')
+      setCancelTarget(null)
+      setCancelNote('')
+      await onRefreshOrders()
     } finally {
       setBusyId(null)
     }
@@ -356,7 +388,8 @@ export function OrdersPage({
           {visibleOrders.map((order) => {
             const detail = detailCache[order.id] || order
             const currentIdx = STEPS.findIndex((s) => s.key === order.status)
-            const canCancel = order.status === 'pending' || order.status === 'confirmed'
+            const cancelDisabledReason = getCancelDisabledReason(order.status)
+            const canCancel = cancelDisabledReason === null
             const nextStatus = NEXT_STATUS[order.status]
             const restName = getRestaurantName(detail)
             const restMeta = restaurantMap.get(order.restaurant_id)
@@ -534,13 +567,21 @@ export function OrdersPage({
                     </button>
                   )}
 
-                  {canCancel && (
+                  {canCancel ? (
                     <button
                       className="btn btn-danger-soft btn-sm btn-pill"
                       disabled={busyId === order.id}
-                      onClick={() => handleCancel(order)}
+                      onClick={() => openCancelDialog(order)}
                     >
                       <XCircle size={14} /> Cancel Order
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-ghost btn-sm btn-pill"
+                      disabled
+                      title={cancelDisabledReason || 'Order cannot be cancelled'}
+                    >
+                      <XCircle size={14} /> {order.status === 'cancelled' ? 'Cancelled' : 'Cannot Cancel'}
                     </button>
                   )}
                 </div>
@@ -698,11 +739,148 @@ export function OrdersPage({
                         </div>
                       </div>
                     )}
+                    <div
+                      className="order-detail-section"
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                        {canCancel
+                          ? 'Eligible for cancellation before kitchen preparation begins.'
+                          : cancelDisabledReason}
+                      </div>
+                      {canCancel ? (
+                        <button
+                          className="btn btn-danger-soft btn-sm btn-pill"
+                          disabled={busyId === order.id}
+                          onClick={() => openCancelDialog(order)}
+                        >
+                          <XCircle size={14} /> Cancel Order
+                        </button>
+                      ) : (
+                        <button
+                          className="btn btn-ghost btn-sm btn-pill"
+                          disabled
+                          title={cancelDisabledReason || 'Order cannot be cancelled'}
+                        >
+                          <XCircle size={14} /> {order.status === 'cancelled' ? 'Cancelled' : 'Cannot Cancel'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
             )
           })}
+        </div>
+      )}
+
+      {/* Cancel Order Confirmation Modal */}
+      {cancelTarget && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-order-title"
+        >
+          <div className="modal-card" style={{ maxWidth: 450 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    background: 'var(--danger-soft)',
+                    color: 'var(--danger)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <XCircle size={20} />
+                </div>
+                <div>
+                  <h2 id="cancel-order-title" style={{ fontSize: '1.14rem' }}>
+                    Cancel this order?
+                  </h2>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                    Order #{cancelTarget.id.slice(0, 8)} · {getRestaurantName(cancelTarget)}
+                  </p>
+                </div>
+              </div>
+              <button
+                className="icon-btn"
+                onClick={() => {
+                  setCancelTarget(null)
+                  setCancelNote('')
+                }}
+                disabled={busyId === cancelTarget.id}
+                aria-label="Close cancel order dialog"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <p style={{ fontSize: '0.9rem', color: 'var(--text)', lineHeight: 1.55 }}>
+              Are you sure you want to cancel your order of{' '}
+              <strong>{formatINR(cancelTarget.total_amount)}</strong> from{' '}
+              <strong>{getRestaurantName(cancelTarget)}</strong>? This action cannot be undone.
+            </p>
+
+            <div>
+              <label
+                htmlFor="cancel-order-note"
+                style={{
+                  display: 'block',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  color: 'var(--text-secondary)',
+                  marginBottom: 6,
+                }}
+              >
+                Reason (optional)
+              </label>
+              <input
+                id="cancel-order-note"
+                className="input"
+                type="text"
+                maxLength={500}
+                placeholder="e.g., Ordered by mistake"
+                value={cancelNote}
+                disabled={busyId === cancelTarget.id}
+                onChange={(e) => setCancelNote(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-pill"
+                onClick={() => {
+                  setCancelTarget(null)
+                  setCancelNote('')
+                }}
+                disabled={busyId === cancelTarget.id}
+              >
+                Keep Order
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-soft btn-pill"
+                onClick={handleConfirmCancel}
+                disabled={busyId === cancelTarget.id}
+              >
+                <XCircle size={15} className={busyId === cancelTarget.id ? 'spin' : undefined} />
+                {busyId === cancelTarget.id ? 'Cancelling...' : 'Confirm Cancellation'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
