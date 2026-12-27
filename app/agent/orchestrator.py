@@ -143,20 +143,19 @@ def _compact_tool_payload_for_llm(tool_name: str, payload: Any) -> Any:
 
     if tool_name == "search_restaurants" and isinstance(payload.get("restaurants"), list):
         compact_restaurants = []
-        for r in payload["restaurants"][:10]:
+        for r in payload["restaurants"][:6]:
             if not isinstance(r, dict):
                 continue
-            item: dict[str, Any] = {
-                "id": r.get("id"),
-                "name": r.get("name"),
-                "cuisine": r.get("cuisine"),
-                "rating": r.get("rating"),
-                "price_band": r.get("price_band"),
-                "is_open": r.get("is_open"),
-                "open_hours": r.get("open_hours"),
-                "city": r.get("city"),
-            }
-            compact_restaurants.append(item)
+            compact_restaurants.append(
+                {
+                    "id": r.get("id"),
+                    "name": r.get("name"),
+                    "cuisine": r.get("cuisine"),
+                    "rating": r.get("rating"),
+                    "price_band": r.get("price_band"),
+                    "is_open": r.get("is_open"),
+                }
+            )
         return {
             "count": payload.get("total", payload.get("count", len(payload["restaurants"]))),
             "shown": len(compact_restaurants),
@@ -176,10 +175,19 @@ def _compact_tool_payload_for_llm(tool_name: str, payload: Any) -> Any:
             if isinstance(rest, dict)
             else rest
         )
+        # Prioritize verified safe & available dishes so multi-menu LLM calls stay compact
+        # and well within free-tier TPM limits without losing safety accuracy.
+        sorted_dishes = sorted(
+            (d for d in payload["dishes"] if isinstance(d, dict)),
+            key=lambda d: (
+                not bool(d.get("is_safe_for_user", False)),
+                not bool(d.get("is_available", False)),
+                -float(d.get("rating") or 0.0),
+                int(d.get("price") or 0),
+            ),
+        )
         compact_dishes = []
-        for d in payload["dishes"][:16]:
-            if not isinstance(d, dict):
-                continue
+        for d in sorted_dishes[:8]:
             dish_item: dict[str, Any] = {
                 "id": d.get("id"),
                 "name": d.get("name"),
@@ -188,11 +196,13 @@ def _compact_tool_payload_for_llm(tool_name: str, payload: Any) -> Any:
                 "spice_level": d.get("spice_level"),
                 "prep_minutes": d.get("prep_minutes"),
                 "veg_type": d.get("veg_type"),
-                "jain_friendly": d.get("jain_friendly"),
-                "allergens": d.get("allergens"),
                 "is_available": d.get("is_available"),
                 "is_safe_for_user": d.get("is_safe_for_user"),
             }
+            if d.get("jain_friendly"):
+                dish_item["jain_friendly"] = True
+            if d.get("allergens"):
+                dish_item["allergens"] = d.get("allergens")
             if d.get("safety_warning"):
                 dish_item["safety_warning"] = d.get("safety_warning")
             compact_dishes.append(dish_item)

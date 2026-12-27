@@ -217,6 +217,10 @@ class GroqClient:
                         raise GeminiAPIError(
                             "AI service authentication failed. Verify that GROQ_API_KEY is valid."
                         )
+                    if resp.status_code == 413:
+                        # Payload too large for this model's request/TPM tier; try next model.
+                        last_rate_limit_wait = 2.0
+                        break
                     if resp.status_code == 400 and "tool_use_failed" in resp.text:
                         last_tool_use_error = True
                         # Some Groq models intermittently emit malformed tool call JSON;
@@ -226,6 +230,13 @@ class GroqClient:
                         time.sleep(float(attempt))
                         continue
                     if resp.status_code >= 400:
+                        from app.core.logging import log_security_event
+
+                        log_security_event(
+                            "groq_http_error",
+                            model=model_name,
+                            status_code=resp.status_code,
+                        )
                         raise GeminiAPIError(
                             "AI service failed to generate a response. Please try again."
                         )
