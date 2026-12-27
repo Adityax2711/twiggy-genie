@@ -164,6 +164,7 @@ class TwiggyMCPClient:
     ) -> None:
         settings = get_settings()
         self.bearer_token = bearer_token
+        self._explicit_mcp_url = mcp_url
         self.mcp_url = resolve_mcp_server_url(mcp_url)
         self.timeout_seconds = (
             timeout_seconds
@@ -177,6 +178,35 @@ class TwiggyMCPClient:
         headers = {"Authorization": f"Bearer {self.bearer_token}"}
         yielded = False
         try:
+            # On Vercel Serverless, stateful Streamable HTTP MCP sessions cannot reliably
+            # span multiple serverless instances over external HTTPS. Connect via the real
+            # MCP Streamable HTTP protocol + JWT auth over in-process ASGI transport instead.
+            if os.environ.get("VERCEL") and not self._explicit_mcp_url:
+                from app.main import create_app
+
+                in_process_app = create_app()
+                async with in_process_app.router.lifespan_context(in_process_app):
+                    transport = httpx2.ASGITransport(app=in_process_app)
+                    async with httpx2.AsyncClient(
+                        transport=transport,
+                        base_url="http://twiggy.internal",
+                        headers=headers,
+                        timeout=self.timeout_seconds,
+                    ) as http_client:
+                        async with streamable_http_client(
+                            "http://twiggy.internal/mcp",
+                            http_client=http_client,
+                        ) as (read_stream, write_stream):
+                            async with ClientSession(read_stream, write_stream) as session:
+                                await session.initialize()
+                                self._session = session
+                                yielded = True
+                                try:
+                                    yield self
+                                finally:
+                                    self._session = None
+                return
+
             async with httpx2.AsyncClient(
                 headers=headers,
                 timeout=self.timeout_seconds,
