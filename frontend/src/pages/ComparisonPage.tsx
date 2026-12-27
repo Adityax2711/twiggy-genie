@@ -6,6 +6,7 @@ import {
   Plus,
   Scale,
   Search,
+  ShieldAlert,
   Star,
 } from 'lucide-react'
 import { api } from '../api/client'
@@ -293,14 +294,21 @@ export function ComparisonPage({
                       </strong>
                     </td>
                     <td>
-                      {d.is_safe_for_user ? (
+                      {!d.is_safe_for_user ? (
+                        <span className="pill pill-danger" title={d.safety_note || 'Blocked'}>
+                          <AlertTriangle size={11} /> Unsafe
+                        </span>
+                      ) : d.allergen_verified === false ? (
+                        <span
+                          className="pill pill-amber"
+                          title="Allergen information is missing or unverified for this dish."
+                        >
+                          <ShieldAlert size={11} /> UNVERIFIED
+                        </span>
+                      ) : (
                         <span className="pill pill-green">
                           <CheckCircle2 size={11} /> Safe
                           {d.jain_friendly ? ' · Jain' : ''}
-                        </span>
-                      ) : (
-                        <span className="pill pill-danger" title={d.safety_note || 'Blocked'}>
-                          <AlertTriangle size={11} /> Unsafe
                         </span>
                       )}
                       {d.allergens.length > 0 && (

@@ -190,7 +190,10 @@ def compare_dishes(
                     "prep_minutes": dish.prep_minutes,
                     "allergens": list(dish.allergens or []),
                     "allergen_verified": isinstance(dish.allergens, list)
-                    and "unknown" not in {str(a).strip().lower() for a in dish.allergens},
+                    and not (
+                        {"unknown", "unverified"}
+                        & {str(a).strip().lower() for a in dish.allergens}
+                    ),
                     "is_available": dish.is_available,
                     "is_safe_for_user": is_safe,
                     "safety_note": safety_note,
