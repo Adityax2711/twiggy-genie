@@ -58,6 +58,7 @@ export function App() {
   const [selectedCuisine, setSelectedCuisine] = useState<string | null>(null)
   const [selectedQuery, setSelectedQuery] = useState<string | null>(null)
   const [selectedRestaurant, setSelectedRestaurant] = useState<Restaurant | null>(null)
+  const [compareQuery, setCompareQuery] = useState<string | null>(null)
   const [pendingChatPrompt, setPendingChatPrompt] = useState<string | null>(null)
 
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
@@ -149,6 +150,27 @@ export function App() {
     setSelectedQuery(query)
     setTab('restaurants')
   }
+
+  const handleViewMenuById = useCallback(
+    (restaurantId: string) => {
+      const found = restaurants.find((r) => r.id === restaurantId)
+      if (found) {
+        setSelectedRestaurant(found)
+        setSelectedCuisine(null)
+        setSelectedQuery(null)
+        setTab('restaurants')
+      } else {
+        setSelectedQuery(restaurantId)
+        setTab('restaurants')
+      }
+    },
+    [restaurants],
+  )
+
+  const handleCompareByQuery = useCallback((dishQuery: string) => {
+    setCompareQuery(dishQuery)
+    setTab('compare')
+  }, [])
 
   if (!token) {
     return (
@@ -371,6 +393,8 @@ export function App() {
               <ComparisonPage
                 token={token}
                 city={activeCity}
+                initialQuery={compareQuery}
+                onConsumeInitialQuery={() => setCompareQuery(null)}
                 onCartUpdated={setCart}
                 notify={notify}
               />
@@ -402,6 +426,9 @@ export function App() {
                 initialPrompt={pendingChatPrompt}
                 onConsumeInitialPrompt={() => setPendingChatPrompt(null)}
                 onSyncCommerceState={refreshCartAndOrders}
+                onCartUpdated={setCart}
+                onViewMenu={handleViewMenuById}
+                onCompare={handleCompareByQuery}
                 notify={notify}
               />
             )}
@@ -446,6 +473,9 @@ export function App() {
           onOpenChange={setAssistantOpen}
           onExpandFullChat={() => setTab('chat')}
           onSyncCommerceState={refreshCartAndOrders}
+          onCartUpdated={setCart}
+          onViewMenu={handleViewMenuById}
+          onCompare={handleCompareByQuery}
           notify={notify}
         />
       )}

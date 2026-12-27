@@ -9,7 +9,12 @@ import {
   Wrench,
 } from 'lucide-react'
 import { api, streamChat } from '../api/client'
-import type { ConversationMessage, ConversationSummary, UserProfile } from '../types/api'
+import {
+  ChatRecommendationCards,
+  extractCardsFromToolCalls,
+  type ChatRecCard,
+} from '../components/ChatRecommendationCards'
+import type { Cart, ConversationMessage, ConversationSummary, UserProfile } from '../types/api'
 import { getDietLabel } from '../utils/cuisineVisuals'
 
 interface ChatPageProps {
@@ -18,6 +23,9 @@ interface ChatPageProps {
   initialPrompt: string | null
   onConsumeInitialPrompt: () => void
   onSyncCommerceState: () => void
+  onCartUpdated: (cart: Cart) => void
+  onViewMenu: (restaurantId: string) => void
+  onCompare: (dishQuery: string) => void
   notify: (msg: string, type?: 'success' | 'error') => void
 }
 
@@ -44,11 +52,15 @@ export function ChatPage({
   initialPrompt,
   onConsumeInitialPrompt,
   onSyncCommerceState,
+  onCartUpdated,
+  onViewMenu,
+  onCompare,
   notify,
 }: ChatPageProps) {
   const [threads, setThreads] = useState<ConversationSummary[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ConversationMessage[]>([])
+  const [cardsByMsgId, setCardsByMsgId] = useState<Record<string, ChatRecCard[]>>({})
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [streamingText, setStreamingText] = useState('')
@@ -168,16 +180,23 @@ export function ChatPage({
           } else if (ev.event === 'done') {
             const finalText =
               typeof ev.data.response === 'string' ? ev.data.response : accumulated
+            const msgId = `local-assistant-${Date.now()}`
+            const streamedCards = Array.isArray(ev.data.recommendations)
+              ? (ev.data.recommendations as ChatRecCard[])
+              : []
             setMessages((prev) => [
               ...prev,
               {
-                id: `local-assistant-${Date.now()}`,
+                id: msgId,
                 role: 'assistant',
                 content: finalText,
                 tool_calls: completedTools.length ? completedTools : null,
                 created_at: new Date().toISOString(),
               },
             ])
+            if (streamedCards.length) {
+              setCardsByMsgId((prev) => ({ ...prev, [msgId]: streamedCards }))
+            }
             setStreamingText('')
             setLiveTools([])
           } else if (ev.event === 'error') {
@@ -331,25 +350,41 @@ export function ChatPage({
             </div>
           )}
 
-          {messages.map((m) => (
-            <div key={m.id} className={`msg-row ${m.role === 'user' ? 'user' : 'assistant'}`}>
-              {m.tool_calls && m.tool_calls.length > 0 && (
-                <div className="tool-pills-wrap">
-                  {m.tool_calls.map((tc, idx) => (
-                    <span
-                      key={`${tc.tool}-${idx}`}
-                      className={`tool-pill ${tc.is_error ? 'error' : ''}`}
-                    >
-                      <CheckCircle2 size={12} /> {TOOL_LABELS[tc.tool] || tc.tool}
-                    </span>
-                  ))}
+          {messages.map((m) => {
+            const recCards =
+              m.role === 'assistant'
+                ? cardsByMsgId[m.id] || extractCardsFromToolCalls(m.tool_calls, 4)
+                : []
+            return (
+              <div key={m.id} className={`msg-row ${m.role === 'user' ? 'user' : 'assistant'}`}>
+                {m.tool_calls && m.tool_calls.length > 0 && (
+                  <div className="tool-pills-wrap">
+                    {m.tool_calls.map((tc, idx) => (
+                      <span
+                        key={`${tc.tool}-${idx}`}
+                        className={`tool-pill ${tc.is_error ? 'error' : ''}`}
+                      >
+                        <CheckCircle2 size={12} /> {TOOL_LABELS[tc.tool] || tc.tool}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className={`msg-bubble ${m.role === 'user' ? 'user' : 'assistant'}`}>
+                  {m.content}
                 </div>
-              )}
-              <div className={`msg-bubble ${m.role === 'user' ? 'user' : 'assistant'}`}>
-                {m.content}
+                {recCards.length > 0 && (
+                  <ChatRecommendationCards
+                    token={token}
+                    cards={recCards}
+                    onViewMenu={onViewMenu}
+                    onCompare={onCompare}
+                    onCartUpdated={onCartUpdated}
+                    notify={notify}
+                  />
+                )}
               </div>
-            </div>
-          ))}
+            )
+          })}
 
           {streaming && (
             <div className="msg-row assistant">

@@ -19,6 +19,8 @@ import { CUISINES, formatINR } from '../utils/cuisineVisuals'
 interface ComparisonPageProps {
   token: string
   city: string
+  initialQuery?: string | null
+  onConsumeInitialQuery?: () => void
   onCartUpdated: (cart: Cart) => void
   notify: (msg: string, type?: 'success' | 'error') => void
 }
@@ -26,11 +28,13 @@ interface ComparisonPageProps {
 export function ComparisonPage({
   token,
   city,
+  initialQuery,
+  onConsumeInitialQuery,
   onCartUpdated,
   notify,
 }: ComparisonPageProps) {
   const [mode, setMode] = useState<'dishes' | 'restaurants'>('dishes')
-  const [query, setQuery] = useState('paneer')
+  const [query, setQuery] = useState(initialQuery || 'paneer')
   const [cuisine, setCuisine] = useState('')
   const [maxPrice, setMaxPrice] = useState('350')
   const [dishData, setDishData] = useState<DishComparisonResponse | null>(null)
@@ -67,6 +71,14 @@ export function ComparisonPage({
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (initialQuery) {
+      setMode('dishes')
+      setQuery(initialQuery)
+      onConsumeInitialQuery?.()
+    }
+  }, [initialQuery])
 
   useEffect(() => {
     runComparison()

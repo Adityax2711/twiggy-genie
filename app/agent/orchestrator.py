@@ -22,6 +22,13 @@ from app.agent.mcp_client import (
     TwiggyMCPClient,
     mcp_tools_to_gemini_declarations,
 )
+from app.agent.intent import (
+    FoodIntent,
+    build_intent_context_note,
+    extract_prior_context,
+    parse_food_intent,
+    resolve_reference,
+)
 from app.agent.prompts import build_system_prompt
 from app.core.config import get_settings
 from app.core.logging import log_security_event
@@ -223,9 +230,10 @@ def _summarize_tool_calls_for_history(tool_calls: list[dict[str, Any]]) -> str:
                 rest = result.get("restaurant") or {}
                 compact_result = {
                     "restaurant_id": rest.get("id") if isinstance(rest, dict) else None,
+                    "restaurant_name": rest.get("name") if isinstance(rest, dict) else None,
                     "dish_ids": [
-                        f"{d.get('id')}:{d.get('name')}(₹{d.get('price')})"
-                        for d in (result.get("dishes") or [])[:6]
+                        f"#{i + 1} {d.get('id')}:{d.get('name')}(₹{d.get('price')},{d.get('rating')}★,avail={d.get('is_available')},safe={d.get('is_safe_for_user')})"
+                        for i, d in enumerate((result.get("dishes") or [])[:10])
                         if isinstance(d, dict)
                     ],
                 }
@@ -255,6 +263,168 @@ def _summarize_tool_calls_for_history(tool_calls: list[dict[str, Any]]) -> str:
             }
         )
     return json.dumps(summaries, ensure_ascii=False)
+
+
+def build_recommendation_cards_from_tool_calls(
+    tool_calls: list[dict[str, Any]],
+    profile: Any | None,
+    intent: FoodIntent | None = None,
+    *,
+    limit: int = 6,
+) -> list[dict[str, Any]]:
+    """Build real, safety-ranked UI recommendation cards strictly from executed MCP tool results.
+
+    Never fabricates restaurants, dishes, prices, ratings, or allergen safety.
+    Safety always takes precedence over rating and price.
+    """
+    from app.services.discovery_service import estimate_single_order_cost
+
+    cards: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    budget = (intent.max_price if intent and intent.max_price else None) or (
+        getattr(profile, "default_budget", None) if profile else None
+    )
+    pref_cuisines = {
+        c.strip().lower()
+        for c in (getattr(profile, "preferred_cuisines", None) or [])
+        if isinstance(c, str) and c.strip()
+    }
+    keywords = [k.lower() for k in (intent.search_keywords if intent else [])]
+
+    for tc in tool_calls:
+        if not isinstance(tc, dict) or tc.get("is_error"):
+            continue
+        if tc.get("tool") != "get_menu":
+            continue
+        payload = tc.get("result")
+        if not isinstance(payload, dict) or not isinstance(payload.get("dishes"), list):
+            continue
+        rest = payload.get("restaurant") if isinstance(payload.get("restaurant"), dict) else {}
+        rest_id = rest.get("id") or ""
+        rest_name = rest.get("name") or rest_id
+        cuisine = rest.get("cuisine") or ""
+        rest_rating = float(rest.get("rating") or 0.0)
+        rest_is_open = bool(rest.get("is_open", True))
+
+        for d in payload["dishes"]:
+            if not isinstance(d, dict) or not d.get("id"):
+                continue
+            dish_id = str(d["id"])
+            if dish_id in seen_ids:
+                continue
+            seen_ids.add(dish_id)
+
+            price = int(d.get("price") or 0)
+            rating = float(d.get("rating") or 0.0)
+            spice_level = int(d.get("spice_level") or 0)
+            prep_minutes = int(d.get("prep_minutes") or 0)
+            is_available = bool(d.get("is_available", False))
+            is_safe = bool(d.get("is_safe_for_user", False))
+            safety_warning = d.get("safety_warning")
+            raw_allergens = d.get("allergens")
+            allergen_verified = isinstance(raw_allergens, list) and not (
+                {"unknown", "unverified"}
+                & {str(a).strip().lower() for a in raw_allergens}
+            )
+            delivery_fee, tax, final_cost = estimate_single_order_cost(price)
+
+            # Transparent safety-first scoring
+            reasons: list[str] = []
+            score = 0.0
+            if not is_safe:
+                score -= 1000.0
+                if safety_warning:
+                    reasons.append(str(safety_warning))
+            if not is_available or not rest_is_open:
+                score -= 500.0
+                reasons.append("Unavailable right now" if not is_available else "Kitchen closed")
+            if is_safe and is_available and rest_is_open:
+                score += rating * 18.0 + rest_rating * 10.0
+                if rating >= 4.4:
+                    reasons.append(f"High rating ({rating:.1f}★)")
+                if budget:
+                    if price <= budget:
+                        score += 20.0 + max(0.0, (1.0 - price / max(budget, 1)) * 12.0)
+                        reasons.append(f"Within ₹{budget} budget")
+                    else:
+                        score -= 12.0
+                        reasons.append(f"Above ₹{budget} budget")
+                if intent and intent.min_spice and spice_level >= intent.min_spice:
+                    score += 12.0
+                    reasons.append(f"Spicy ({spice_level}/5)")
+                if intent and intent.max_spice and spice_level <= intent.max_spice:
+                    score += 10.0
+                    reasons.append(f"Mild spice ({spice_level}/5)")
+                if cuisine.lower() in pref_cuisines:
+                    score += 10.0
+                    reasons.append(f"Matches {cuisine} preference")
+                if keywords and any(k in str(d.get("name") or "").lower() for k in keywords):
+                    score += 18.0
+                    reasons.append("Matches requested dish")
+                if d.get("jain_friendly"):
+                    reasons.append("Verified Jain-friendly")
+                if not reasons:
+                    reasons.append("Available & verified safe for your profile")
+
+            cards.append(
+                {
+                    "dish_id": dish_id,
+                    "dish_name": d.get("name") or dish_id,
+                    "restaurant_id": d.get("restaurant_id") or rest_id,
+                    "restaurant_name": rest_name,
+                    "restaurant_rating": rest_rating,
+                    "restaurant_is_open": rest_is_open,
+                    "cuisine": cuisine,
+                    "price": price,
+                    "rating": rating,
+                    "veg_type": d.get("veg_type") or "veg",
+                    "jain_friendly": bool(d.get("jain_friendly", False)),
+                    "spice_level": spice_level,
+                    "prep_minutes": prep_minutes,
+                    "allergens": list(raw_allergens) if isinstance(raw_allergens, list) else [],
+                    "allergen_verified": allergen_verified,
+                    "is_available": is_available,
+                    "is_safe_for_user": is_safe,
+                    "safety_note": safety_warning,
+                    "estimated_delivery_fee": delivery_fee,
+                    "estimated_tax": tax,
+                    "estimated_final_cost": final_cost,
+                    "score": round(score, 2),
+                    "reason": " · ".join(reasons[:2]),
+                }
+            )
+
+    if intent and intent.sort_by == "cheapest":
+        cards.sort(
+            key=lambda c: (
+                not c["is_safe_for_user"],
+                not (c["is_available"] and c["restaurant_is_open"]),
+                c["price"],
+                -c["rating"],
+            )
+        )
+    elif intent and intent.sort_by == "rating":
+        cards.sort(
+            key=lambda c: (
+                not c["is_safe_for_user"],
+                not (c["is_available"] and c["restaurant_is_open"]),
+                -c["rating"],
+                c["price"],
+            )
+        )
+    else:
+        cards.sort(
+            key=lambda c: (
+                not c["is_safe_for_user"],
+                not (c["is_available"] and c["restaurant_is_open"]),
+                -c["score"],
+                c["price"],
+            )
+        )
+    # Surface safe available cards first, never showing more than limit
+    safe_cards = [c for c in cards if c["is_safe_for_user"]]
+    chosen = safe_cards[:limit] if safe_cards else cards[: min(limit, 3)]
+    return chosen
 
 
 def _build_history_messages(conversation: Conversation) -> list[dict[str, Any]]:
@@ -345,10 +515,15 @@ async def run_agent_stream(
     except Exception:
         recent_orders_summary = []
 
+    # Parse natural-language intent & resolve multi-turn references strictly inside this conversation
+    parsed_intent = parse_food_intent(user_message)
+    prior_context = extract_prior_context(list(conversation.messages))
+    resolved_ref = resolve_reference(parsed_intent, prior_context)
+
     system_instruction = build_system_prompt(
         profile,
         recent_orders_summary=recent_orders_summary or None,
-    )
+    ) + build_intent_context_note(parsed_intent, resolved_ref, profile)
 
     try:
         active_llm: LLMClient = (
@@ -545,12 +720,21 @@ async def run_agent_stream(
         "total_tokens": total_tokens_total if saw_token_usage else None,
     }
 
+    recommendations = build_recommendation_cards_from_tool_calls(
+        executed_tool_calls,
+        profile,
+        parsed_intent,
+        limit=6,
+    )
+
     yield _format_sse(
         "done",
         {
             "conversation_id": str(conversation.id),
             "response": final_response_text,
             "tool_calls": executed_tool_calls,
+            "recommendations": recommendations,
+            "intent": parsed_intent.to_dict(),
             "usage": usage_summary,
         },
     )
