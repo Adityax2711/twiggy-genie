@@ -26,13 +26,34 @@ class Settings(BaseSettings):
     @classmethod
     def prefer_managed_cloud_database_url(cls, data: Any) -> Any:
         """Prefer Vercel/Neon managed database env vars over any legacy local DATABASE_URL."""
-        for env_name in ("NEON_DATABASE_URL", "STORAGE_DATABASE_URL", "POSTGRES_URL"):
-            cloud_url = os.environ.get(env_name, "").strip()
-            if cloud_url:
-                if isinstance(data, dict):
-                    data = dict(data)
-                    data["DATABASE_URL"] = cloud_url
+        preferred_names = (
+            "NEON_DATABASE_URL",
+            "NEON_POSTGRES_URL",
+            "STORAGE_DATABASE_URL",
+            "STORAGE_POSTGRES_URL",
+            "POSTGRES_URL",
+            "DATABASE_URL_UNPOOLED",
+        )
+        chosen: str | None = None
+        for env_name in preferred_names:
+            val = os.environ.get(env_name, "").strip()
+            if val and "localhost" not in val and "127.0.0.1" not in val:
+                chosen = val
                 break
+
+        if not chosen:
+            for env_name, raw_val in os.environ.items():
+                if env_name == "TEST_DATABASE_URL":
+                    continue
+                if env_name.endswith(("_DATABASE_URL", "_POSTGRES_URL")):
+                    val = raw_val.strip()
+                    if val and "localhost" not in val and "127.0.0.1" not in val:
+                        chosen = val
+                        break
+
+        if chosen and isinstance(data, dict):
+            data = dict(data)
+            data["DATABASE_URL"] = chosen
         return data
 
     @field_validator("DATABASE_URL", mode="before")

@@ -24,16 +24,11 @@ def _bootstrap_vercel_database() -> None:
     if not os.environ.get("VERCEL"):
         return
     try:
-        from app.models.restaurant import Restaurant
+        from app.db.session import ensure_vercel_database_ready
 
-        Base.metadata.create_all(bind=engine)
-        with SessionLocal() as db:
-            count = db.execute(select(func.count(Restaurant.id))).scalar_one()
-            if count == 0:
-                seed_commerce_data(db)
-                logger.info("Seeded Vercel database with Twiggy catalog")
+        ensure_vercel_database_ready()
     except Exception as exc:
-        logger.warning("Vercel DB bootstrap skipped/failed: %s", type(exc).__name__)
+        logger.warning("Vercel DB bootstrap deferred: %s", type(exc).__name__)
 
 
 def create_app(
