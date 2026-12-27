@@ -67,6 +67,8 @@ export function GenieAssistantDrawer({
   const [streamingText, setStreamingText] = useState('')
   const [liveTools, setLiveTools] = useState<LocalToolEvent[]>([])
   const endRef = useRef<HTMLDivElement | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   const city = profile?.city || 'Bengaluru'
   const quickChips = [
@@ -82,9 +84,29 @@ export function GenieAssistantDrawer({
     }
   }, [open, messages, streamingText, liveTools])
 
+  useEffect(() => {
+    if (open) {
+      window.setTimeout(() => textareaRef.current?.focus(), 60)
+    }
+  }, [open])
+
+  const stopStreaming = () => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setStreaming(false)
+    setStreamingText('')
+    setLiveTools([])
+  }
+
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim()
     if (!trimmed || streaming) return
+
+    const controller = new AbortController()
+    abortRef.current = controller
+    const timeoutId = window.setTimeout(() => {
+      controller.abort()
+    }, 60000)
 
     setMessages((prev) => [
       ...prev,
@@ -96,6 +118,9 @@ export function GenieAssistantDrawer({
       },
     ])
     setInput('')
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto'
+    }
     setStreaming(true)
     setStreamingText('')
     setLiveTools([])
@@ -179,15 +204,33 @@ export function GenieAssistantDrawer({
             setLiveTools([])
           }
         },
+        controller.signal,
       )
       if (shouldSyncCommerce) {
         onSyncCommerceState()
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Streaming failed', 'error')
+      const errMsg =
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Response stopped. You can send another message anytime.'
+          : err instanceof Error
+            ? err.message
+            : 'I could not reach Genie right now. Please try sending again.'
+      notify(errMsg, 'error')
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `drawer-err-${Date.now()}`,
+          role: 'assistant',
+          content: `⚠️ ${errMsg}`,
+          created_at: new Date().toISOString(),
+        },
+      ])
       setStreamingText('')
       setLiveTools([])
     } finally {
+      window.clearTimeout(timeoutId)
+      abortRef.current = null
       setStreaming(false)
     }
   }
@@ -254,10 +297,26 @@ export function GenieAssistantDrawer({
           <div style={{ margin: 'auto', textAlign: 'center', padding: '18px 10px' }}>
             <div style={{ fontSize: '1.8rem', marginBottom: 6 }}>✨</div>
             <h4 style={{ fontSize: '0.96rem', marginBottom: 5 }}>Need meal ideas?</h4>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Ask me to search restaurants, check allergens, stay under your budget, preview
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 10 }}>
+              Type any message below — search kitchens, check allergens, stay under budget, preview
               totals, or track orders.
             </p>
+            <div className="welcome-chips-wrap">
+              <span className="welcome-chips-label">Optional quick starters</span>
+              <div className="prompt-chips welcome">
+                {quickChips.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    className="prompt-chip"
+                    disabled={streaming}
+                    onClick={() => sendMessage(chip)}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -339,37 +398,49 @@ export function GenieAssistantDrawer({
         <div ref={endRef} />
       </div>
 
-      <div className="prompt-chips">
-        {quickChips.map((chip) => (
-          <button
-            key={chip}
-            type="button"
-            className="prompt-chip"
-            disabled={streaming}
-            onClick={() => sendMessage(chip)}
-          >
-            {chip}
-          </button>
-        ))}
-      </div>
-
       <form className="chat-composer" onSubmit={handleSubmit}>
-        <input
-          className="input"
+        <textarea
+          ref={textareaRef}
+          className="input chat-textarea"
+          rows={1}
+          maxLength={4000}
           style={{ padding: '9px 12px', fontSize: '0.85rem' }}
+          aria-label="Message Twiggy Genie"
           placeholder="Ask Genie anything..."
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          disabled={streaming}
+          onChange={(e) => {
+            setInput(e.target.value)
+            e.target.style.height = 'auto'
+            e.target.style.height = `${Math.min(e.target.scrollHeight, 110)}px`
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              if (!streaming && input.trim()) {
+                sendMessage(input)
+              }
+            }
+          }}
         />
-        <button
-          className="btn btn-primary btn-sm"
-          type="submit"
-          disabled={streaming || !input.trim()}
-          aria-label="Send message"
-        >
-          <Send size={14} />
-        </button>
+        {streaming ? (
+          <button
+            className="btn btn-danger-soft btn-sm"
+            type="button"
+            onClick={stopStreaming}
+            aria-label="Stop response"
+          >
+            Stop
+          </button>
+        ) : (
+          <button
+            className="btn btn-primary btn-sm"
+            type="submit"
+            disabled={!input.trim()}
+            aria-label="Send message"
+          >
+            <Send size={14} />
+          </button>
+        )}
       </form>
     </section>
   )

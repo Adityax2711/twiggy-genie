@@ -1573,12 +1573,45 @@
   border-color: var(--accent-strong);
 }
 
+.prompt-chips.welcome {
+  border-top: none;
+  background: transparent;
+  padding: 4px 0 0;
+  justify-content: center;
+}
+
+.welcome-chips-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.welcome-chips-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
 .chat-composer {
   padding: 11px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface);
   display: flex;
+  align-items: flex-end;
   gap: 8px;
+}
+
+.chat-textarea {
+  resize: none;
+  min-height: 40px;
+  max-height: 130px;
+  line-height: 1.45;
+  overflow-y: auto;
+  font-family: inherit;
 }
 
 /* Typing dots */
