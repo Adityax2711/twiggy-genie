@@ -14,6 +14,7 @@ import {
   extractCardsFromToolCalls,
   type ChatRecCard,
 } from './ChatRecommendationCards'
+import { ChatMessageContent } from './ChatMessageContent'
 import type { Cart, ConversationMessage, UserProfile } from '../types/api'
 
 interface GenieAssistantDrawerProps {
@@ -280,7 +281,11 @@ export function GenieAssistantDrawer({
                 </div>
               )}
               <div className={`msg-bubble ${m.role === 'user' ? 'user' : 'assistant'}`}>
-                {m.content}
+                {m.role === 'assistant' ? (
+                  <ChatMessageContent text={m.content} />
+                ) : (
+                  m.content
+                )}
               </div>
               {recCards.length > 0 && (
                 <ChatRecommendationCards
@@ -319,7 +324,9 @@ export function GenieAssistantDrawer({
               </div>
             )}
             {streamingText ? (
-              <div className="msg-bubble assistant">{streamingText}</div>
+              <div className="msg-bubble assistant">
+                <ChatMessageContent text={streamingText} />
+              </div>
             ) : (
               <div className="typing-dots">
                 <span />

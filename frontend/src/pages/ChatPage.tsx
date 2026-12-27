@@ -14,6 +14,7 @@ import {
   extractCardsFromToolCalls,
   type ChatRecCard,
 } from '../components/ChatRecommendationCards'
+import { ChatMessageContent } from '../components/ChatMessageContent'
 import type { Cart, ConversationMessage, ConversationSummary, UserProfile } from '../types/api'
 import { getDietLabel } from '../utils/cuisineVisuals'
 
@@ -370,7 +371,11 @@ export function ChatPage({
                   </div>
                 )}
                 <div className={`msg-bubble ${m.role === 'user' ? 'user' : 'assistant'}`}>
-                  {m.content}
+                  {m.role === 'assistant' ? (
+                    <ChatMessageContent text={m.content} />
+                  ) : (
+                    m.content
+                  )}
                 </div>
                 {recCards.length > 0 && (
                   <ChatRecommendationCards
@@ -406,7 +411,9 @@ export function ChatPage({
                 </div>
               )}
               {streamingText ? (
-                <div className="msg-bubble assistant">{streamingText}</div>
+                <div className="msg-bubble assistant">
+                  <ChatMessageContent text={streamingText} />
+                </div>
               ) : (
                 <div className="typing-dots" aria-label="Genie is thinking">
                   <span />

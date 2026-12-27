@@ -1379,6 +1379,7 @@
 .msg-row.assistant {
   align-self: flex-start;
   align-items: flex-start;
+  max-width: 96%;
 }
 
 .msg-bubble {
@@ -1388,6 +1389,7 @@
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+  max-width: 100%;
 }
 
 .msg-bubble.user {
@@ -1402,6 +1404,93 @@
   border: 1px solid var(--border-strong);
   border-bottom-left-radius: 5px;
   box-shadow: var(--shadow-xs);
+  white-space: normal;
+}
+
+/* Safe Markdown Content inside Assistant Messages */
+.chat-md-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-md-para {
+  margin: 0;
+  line-height: 1.52;
+}
+
+.chat-md-heading {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.94rem;
+  color: var(--text);
+  margin-top: 2px;
+}
+
+.chat-md-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.48;
+}
+
+.chat-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82em;
+  background: var(--bg-warm);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.chat-md-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.chat-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.chat-md-table thead th {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  text-align: left;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(242, 169, 0, 0.35);
+  white-space: nowrap;
+}
+
+.chat-md-table tbody td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: middle;
+}
+
+.chat-md-table tbody td.nowrap {
+  white-space: nowrap;
+}
+
+.chat-md-table tbody tr:nth-child(even) {
+  background: var(--surface-subtle);
+}
+
+.chat-md-table tbody tr:last-child td {
+  border-bottom: none;
 }
 
 /* Chat Recommendation Cards */
