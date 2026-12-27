@@ -16,7 +16,7 @@ from starlette.applications import Starlette
 
 from app.db import session as db_session_module
 from app.models.dish import Dish
-from app.models.enums import OrderStatus
+from app.models.enums import OrderStatus, VegType
 from app.models.order import Order
 from app.schemas.cart import CartItemAddRequest
 from app.schemas.order import OrderPreviewRequest
@@ -226,11 +226,34 @@ def create_mcp_server(
 
         db = open_session()
         try:
+            # Handle dietary keywords gracefully if an LLM passes them in search_query
+            # (e.g. search_query="veg" or "jain") instead of a dish name.
+            effective_q = search_query
+            effective_veg_type: VegType | None = None
+            effective_jain: bool | None = None
+            if search_query and search_query.strip():
+                norm_q = search_query.strip().lower()
+                if norm_q in ("veg", "vegetarian", "pure veg", "shakahari"):
+                    effective_veg_type = VegType.VEG
+                    effective_q = None
+                elif norm_q in ("jain", "jain friendly", "jain-friendly", "satvik"):
+                    effective_veg_type = VegType.VEG
+                    effective_jain = True
+                    effective_q = None
+                elif norm_q in ("egg", "eggetarian"):
+                    effective_veg_type = VegType.EGG
+                    effective_q = None
+                elif norm_q in ("nonveg", "non-veg", "non veg"):
+                    effective_veg_type = VegType.NONVEG
+                    effective_q = None
+
             restaurant, dishes = get_restaurant_menu(
                 db,
                 restaurant_id.strip(),
                 category=category,
-                q=search_query,
+                veg_type=effective_veg_type,
+                jain_friendly=effective_jain,
+                q=effective_q,
             )
             try:
                 profile = get_user_profile(db, user_id)
