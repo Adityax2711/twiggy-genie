@@ -249,7 +249,7 @@ export const api = {
       { method: 'POST', body: JSON.stringify(payload) },
       token,
     ),
-  reorderOrder: (token: string, orderId: string, replace_existing_cart = true) =>
+  reorderOrder: (token: string, orderId: string, replace_existing_cart = false) =>
     apiFetch<ReorderResult>(
       `/api/orders/${orderId}/reorder`,
       { method: 'POST', body: JSON.stringify({ replace_existing_cart }) },

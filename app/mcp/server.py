@@ -66,6 +66,10 @@ def _serialize_order(order: Order) -> dict[str, Any]:
     return {
         "order_id": str(order.id),
         "restaurant_id": order.restaurant_id,
+        "restaurant_name": order.restaurant_name,
+        "restaurant_count": order.restaurant_count,
+        "is_multi_restaurant": order.is_multi_restaurant,
+        "restaurant_groups": order.restaurant_groups,
         "status": order.status.value,
         "subtotal": order.subtotal,
         "delivery_fee": order.delivery_fee,
@@ -78,6 +82,8 @@ def _serialize_order(order: Order) -> dict[str, Any]:
         "items": [
             {
                 "dish_id": item.dish_id,
+                "restaurant_id": item.restaurant_id or order.restaurant_id,
+                "restaurant_name": item.restaurant_name,
                 "dish_name": item.dish_name,
                 "unit_price": item.unit_price,
                 "quantity": item.quantity,
@@ -301,7 +307,8 @@ def create_mcp_server(
         name="add_to_cart",
         description=(
             "Add a dish from a specific restaurant to the authenticated user's cart. "
-            "Validates restaurant-dish match, availability, quantity, and single-restaurant rules."
+            "Validates restaurant-dish match, availability, dietary/allergen safety, and quantity. "
+            "Supports multi-restaurant carts so dishes from different restaurants can coexist."
         ),
     )
     def add_to_cart(
@@ -351,7 +358,10 @@ def create_mcp_server(
 
     @mcp.tool(
         name="view_cart",
-        description="View the authenticated user's current cart, restaurant, items, quantities, and server-calculated subtotal.",
+        description=(
+            "View the authenticated user's current cart grouped by restaurant, including items, "
+            "quantities, per-restaurant subtotals, and server-calculated overall subtotal."
+        ),
     )
     def view_cart() -> dict[str, Any]:
         user_id = get_authenticated_user_id()

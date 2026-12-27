@@ -40,15 +40,29 @@ class ReorderRequest(BaseModel):
 
 class OrderLinePreview(BaseModel):
     dish_id: str
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
     dish_name: str
     unit_price: int
     quantity: int
     line_total: int
 
 
+class OrderRestaurantGroup(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    cuisine: str | None = None
+    item_count: int = 0
+    subtotal: int = 0
+    items: list[OrderLinePreview] = Field(default_factory=list)
+
+
 class OrderPreviewResponse(BaseModel):
     restaurant_id: str
     restaurant_name: str
+    restaurant_count: int = 1
+    is_multi_restaurant: bool = False
+    restaurant_groups: list[OrderRestaurantGroup] = Field(default_factory=list)
     items: list[OrderLinePreview]
     subtotal: int
     delivery_fee: int
@@ -72,6 +86,8 @@ class OrderItemResponse(BaseModel):
 
     id: UUID
     dish_id: str
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
     dish_name: str
     unit_price: int
     quantity: int
@@ -95,6 +111,9 @@ class OrderResponse(BaseModel):
     user_id: UUID
     restaurant_id: str
     restaurant_name: str | None = None
+    restaurant_count: int = 1
+    is_multi_restaurant: bool = False
+    restaurant_groups: list[OrderRestaurantGroup] = Field(default_factory=list)
     status: OrderStatus
     subtotal: int
     delivery_fee: int

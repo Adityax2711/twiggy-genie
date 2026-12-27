@@ -106,6 +106,61 @@ class Order(Base):
         restaurant = self.__dict__.get("restaurant")
         return restaurant.name if restaurant is not None else None
 
+    @property
+    def restaurant_groups(self) -> list[dict]:
+        items = self.__dict__.get("items")
+        if not items:
+            return []
+        groups: dict[str, dict] = {}
+        fallback_rest = self.__dict__.get("restaurant")
+        for item in items:
+            item_rest = item.__dict__.get("restaurant")
+            if item_rest is None:
+                dish = item.__dict__.get("dish")
+                if dish is not None:
+                    item_rest = dish.__dict__.get("restaurant")
+            rid = item.restaurant_id or (item_rest.id if item_rest is not None else self.restaurant_id)
+            rname = (
+                item.restaurant_name
+                or (item_rest.name if item_rest is not None else None)
+                or (fallback_rest.name if fallback_rest is not None and rid == self.restaurant_id else rid)
+            )
+            rcuisine = item_rest.cuisine if item_rest is not None else None
+            group = groups.get(rid)
+            if group is None:
+                group = {
+                    "restaurant_id": rid,
+                    "restaurant_name": rname,
+                    "cuisine": rcuisine,
+                    "item_count": 0,
+                    "subtotal": 0,
+                    "items": [],
+                }
+                groups[rid] = group
+            group["item_count"] += item.quantity
+            group["subtotal"] += item.line_total
+            group["items"].append(
+                {
+                    "dish_id": item.dish_id,
+                    "restaurant_id": rid,
+                    "restaurant_name": rname,
+                    "dish_name": item.dish_name,
+                    "unit_price": item.unit_price,
+                    "quantity": item.quantity,
+                    "line_total": item.line_total,
+                }
+            )
+        return list(groups.values())
+
+    @property
+    def restaurant_count(self) -> int:
+        groups = self.restaurant_groups
+        return len(groups) if groups else 1
+
+    @property
+    def is_multi_restaurant(self) -> bool:
+        return self.restaurant_count > 1
+
 
 class OrderItem(Base):
     __tablename__ = "order_items"
@@ -130,6 +185,16 @@ class OrderItem(Base):
         nullable=False,
         index=True,
     )
+    restaurant_id: Mapped[str | None] = mapped_column(
+        String(32),
+        ForeignKey("restaurants.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    restaurant_name: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
     dish_name: Mapped[str] = mapped_column(String(255), nullable=False)
     unit_price: Mapped[int] = mapped_column(Integer, nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -137,6 +202,7 @@ class OrderItem(Base):
 
     order: Mapped[Order] = relationship("Order", back_populates="items")
     dish: Mapped[Dish] = relationship("Dish")
+    restaurant: Mapped[Restaurant | None] = relationship("Restaurant")
 
 
 class OrderStatusHistory(Base):

@@ -117,20 +117,35 @@ def get_user_spending_dashboard(
             daily_map[date_str]["amount"] += order.total_amount
             daily_map[date_str]["orders"] += 1
 
-        r_name = order.restaurant.name if order.restaurant else order.restaurant_id
-        r_entry = rest_spend.setdefault(
-            order.restaurant_id,
-            {
-                "restaurant_id": order.restaurant_id,
-                "restaurant_name": r_name,
-                "order_count": 0,
-                "total_spent": 0,
-            },
-        )
-        r_entry["order_count"] += 1
-        r_entry["total_spent"] += order.total_amount
-
+        order_restaurants_seen: set[str] = set()
         for item in order.items:
+            item_rest_id = item.restaurant_id or order.restaurant_id
+            item_rest_name = (
+                item.restaurant_name
+                or (order.restaurant.name if order.restaurant and item_rest_id == order.restaurant_id else item_rest_id)
+            )
+            r_entry = rest_spend.setdefault(
+                item_rest_id,
+                {
+                    "restaurant_id": item_rest_id,
+                    "restaurant_name": item_rest_name,
+                    "order_count": 0,
+                    "total_spent": 0,
+                },
+            )
+            if item_rest_id not in order_restaurants_seen:
+                r_entry["order_count"] += 1
+                order_restaurants_seen.add(item_rest_id)
+            # For single-restaurant orders, attribute the full order total (incl. tax/delivery).
+            # For multi-restaurant orders, attribute each item's exact line_total to avoid double-counting.
+            distinct_rest_count = len(
+                {it.restaurant_id or order.restaurant_id for it in order.items}
+            )
+            if distinct_rest_count == 1:
+                r_entry["total_spent"] += item.line_total if len(order.items) > 1 else order.total_amount
+            else:
+                r_entry["total_spent"] += item.line_total
+
             d_entry = dish_freq.setdefault(
                 item.dish_id,
                 {
@@ -142,6 +157,13 @@ def get_user_spending_dashboard(
             )
             d_entry["quantity_ordered"] += item.quantity
             d_entry["total_spent"] += item.line_total
+
+        # Ensure single-restaurant multi-item orders include order-level fee/tax delta once
+        distinct_rest_ids = {it.restaurant_id or order.restaurant_id for it in order.items}
+        if len(distinct_rest_ids) == 1 and len(order.items) > 1:
+            sole_rest_id = next(iter(distinct_rest_ids))
+            items_sum = sum(it.line_total for it in order.items)
+            rest_spend[sole_rest_id]["total_spent"] += order.total_amount - items_sum
 
     by_restaurant = sorted(
         rest_spend.values(), key=lambda x: (-x["total_spent"], -x["order_count"])

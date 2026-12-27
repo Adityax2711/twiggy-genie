@@ -63,6 +63,41 @@ def ensure_vercel_database_ready() -> None:
                         "ADD COLUMN IF NOT EXISTS spice_preference INTEGER"
                     )
                 )
+                conn.execute(
+                    text(
+                        "ALTER TABLE cart_items "
+                        "ADD COLUMN IF NOT EXISTS restaurant_id VARCHAR(32) "
+                        "REFERENCES restaurants(id) ON DELETE SET NULL"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE order_items "
+                        "ADD COLUMN IF NOT EXISTS restaurant_id VARCHAR(32) "
+                        "REFERENCES restaurants(id) ON DELETE SET NULL"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "ALTER TABLE order_items "
+                        "ADD COLUMN IF NOT EXISTS restaurant_name VARCHAR(255)"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "UPDATE cart_items ci SET restaurant_id = d.restaurant_id "
+                        "FROM dishes d WHERE ci.dish_id = d.id AND ci.restaurant_id IS NULL"
+                    )
+                )
+                conn.execute(
+                    text(
+                        "UPDATE order_items oi "
+                        "SET restaurant_id = d.restaurant_id, restaurant_name = r.name "
+                        "FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id "
+                        "WHERE oi.dish_id = d.id "
+                        "AND (oi.restaurant_id IS NULL OR oi.restaurant_name IS NULL)"
+                    )
+                )
         except Exception as exc:
             logger.warning("Additive column migration check skipped: %s", type(exc).__name__)
         _vercel_db_ready = True

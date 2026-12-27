@@ -11,6 +11,7 @@ from app.schemas.cart import (
     CartItemResponse,
     CartItemUpdateRequest,
     CartResponse,
+    CartRestaurantGroup,
 )
 from app.services.guardrail_service import validate_dish_for_profile
 
@@ -32,7 +33,7 @@ class DishUnavailableError(Exception):
 
 
 class DifferentRestaurantCartError(Exception):
-    """Raised when adding an item from a different restaurant than the current cart."""
+    """Deprecated compatibility exception (multi-restaurant carts are now allowed)."""
 
 
 def _load_user_cart(db: Session, user_id: UUID) -> Cart | None:
@@ -41,7 +42,10 @@ def _load_user_cart(db: Session, user_id: UUID) -> Cart | None:
         .where(Cart.user_id == user_id)
         .options(
             selectinload(Cart.restaurant),
-            selectinload(Cart.items).selectinload(CartItem.dish),
+            selectinload(Cart.items)
+            .selectinload(CartItem.dish)
+            .selectinload(Dish.restaurant),
+            selectinload(Cart.items).selectinload(CartItem.restaurant),
         )
         .execution_options(populate_existing=True)
     )
@@ -49,39 +53,77 @@ def _load_user_cart(db: Session, user_id: UUID) -> Cart | None:
 
 
 def _serialize_cart(user_id: UUID, cart: Cart | None) -> CartResponse:
-    if cart is None:
-        return CartResponse(user_id=user_id)
+    if cart is None or not cart.items:
+        return CartResponse(
+            id=cart.id if cart else None,
+            user_id=user_id,
+            updated_at=cart.updated_at if cart else None,
+        )
 
     item_responses: list[CartItemResponse] = []
+    groups_map: dict[str, CartRestaurantGroup] = {}
     subtotal = 0
     item_count = 0
 
     for item in cart.items:
         dish = item.dish
+        rest = item.restaurant or dish.restaurant
+        rest_id = item.restaurant_id or dish.restaurant_id
+        rest_name = rest.name if rest else rest_id
+        rest_cuisine = rest.cuisine if rest else None
+        rest_is_open = rest.is_open if rest else True
+
         line_total = dish.price * item.quantity
         subtotal += line_total
         item_count += item.quantity
-        item_responses.append(
-            CartItemResponse(
-                id=item.id,
-                dish_id=dish.id,
-                dish_name=dish.name,
-                veg_type=dish.veg_type,
-                jain_friendly=dish.jain_friendly,
-                allergens=list(dish.allergens or []),
-                unit_price=dish.price,
-                quantity=item.quantity,
-                line_total=line_total,
-                is_available=dish.is_available,
-            )
+
+        serialized_item = CartItemResponse(
+            id=item.id,
+            dish_id=dish.id,
+            restaurant_id=rest_id,
+            restaurant_name=rest_name,
+            restaurant_cuisine=rest_cuisine,
+            restaurant_is_open=rest_is_open,
+            dish_name=dish.name,
+            veg_type=dish.veg_type,
+            jain_friendly=dish.jain_friendly,
+            allergens=list(dish.allergens or []),
+            unit_price=dish.price,
+            quantity=item.quantity,
+            line_total=line_total,
+            is_available=dish.is_available,
         )
+        item_responses.append(serialized_item)
+
+        group = groups_map.get(rest_id)
+        if group is None:
+            group = CartRestaurantGroup(
+                restaurant_id=rest_id,
+                restaurant_name=rest_name,
+                cuisine=rest_cuisine,
+                is_open=rest_is_open,
+                item_count=0,
+                subtotal=0,
+                items=[],
+            )
+            groups_map[rest_id] = group
+        group.item_count += item.quantity
+        group.subtotal += line_total
+        group.items.append(serialized_item)
+
+    groups = list(groups_map.values())
+    primary_group = groups[0]
+    all_open = all(g.is_open for g in groups)
 
     return CartResponse(
         id=cart.id,
         user_id=cart.user_id,
-        restaurant_id=cart.restaurant_id,
-        restaurant_name=cart.restaurant.name if cart.restaurant else None,
-        restaurant_is_open=cart.restaurant.is_open if cart.restaurant else None,
+        restaurant_id=primary_group.restaurant_id,
+        restaurant_name=primary_group.restaurant_name,
+        restaurant_is_open=all_open,
+        restaurant_count=len(groups),
+        is_multi_restaurant=len(groups) > 1,
+        restaurant_groups=groups,
         items=item_responses,
         item_count=item_count,
         subtotal=subtotal,
@@ -125,12 +167,7 @@ def add_item_to_cart(
         cart = Cart(user_id=user_id, restaurant_id=dish.restaurant_id)
         db.add(cart)
         db.flush()
-    else:
-        if cart.items and cart.restaurant_id != dish.restaurant_id:
-            raise DifferentRestaurantCartError(
-                f"Cart already contains items from restaurant '{cart.restaurant_id}'. "
-                "Clear your cart before adding items from a different restaurant."
-            )
+    elif cart.restaurant_id is None:
         cart.restaurant_id = dish.restaurant_id
 
     existing_item = next(
@@ -138,11 +175,13 @@ def add_item_to_cart(
         None,
     )
     if existing_item is not None:
-        existing_item.quantity += payload.quantity
+        existing_item.quantity = min(50, existing_item.quantity + payload.quantity)
+        existing_item.restaurant_id = dish.restaurant_id
     else:
         cart_item = CartItem(
             cart_id=cart.id,
             dish_id=dish.id,
+            restaurant_id=dish.restaurant_id,
             quantity=payload.quantity,
         )
         db.add(cart_item)
@@ -172,10 +211,14 @@ def update_cart_item(
         remaining = [item for item in cart.items if item.dish_id != dish_id]
         if not remaining:
             cart.restaurant_id = None
+        else:
+            first_rest_id = remaining[0].restaurant_id or remaining[0].dish.restaurant_id
+            cart.restaurant_id = first_rest_id
     else:
-        if cart.restaurant and not cart.restaurant.is_open:
+        item_rest = target_item.restaurant or target_item.dish.restaurant
+        if item_rest and not item_rest.is_open:
             raise RestaurantClosedError(
-                f"Restaurant '{cart.restaurant.name}' ({cart.restaurant_id}) is currently closed."
+                f"Restaurant '{item_rest.name}' ({item_rest.id}) is currently closed."
             )
         if not target_item.dish.is_available:
             raise DishUnavailableError(
@@ -186,6 +229,7 @@ def update_cart_item(
         ).scalar_one_or_none()
         validate_dish_for_profile(target_item.dish, profile)
         target_item.quantity = payload.quantity
+        target_item.restaurant_id = target_item.dish.restaurant_id
 
     db.commit()
     refreshed = _load_user_cart(db, user_id)
@@ -210,6 +254,9 @@ def remove_cart_item(
     remaining = [item for item in cart.items if item.dish_id != dish_id]
     if not remaining:
         cart.restaurant_id = None
+    else:
+        first_rest_id = remaining[0].restaurant_id or remaining[0].dish.restaurant_id
+        cart.restaurant_id = first_rest_id
 
     db.commit()
     refreshed = _load_user_cart(db, user_id)

@@ -243,15 +243,17 @@ def test_reorder_closed_restaurant_cart_conflict_and_cross_user_isolation(
             r.is_open = True
             db.commit()
 
-    # Cart contains item from different restaurant -> replace_existing_cart=False returns 409
+    # Cart contains item from different restaurant -> replace_existing_cart=False merges both restaurants
     assert client.post("/api/cart/items", headers=headers_a, json={"dish_id": other_dish.id, "quantity": 1}).status_code == 200
-    conflict = client.post(
+    merged = client.post(
         f"/api/orders/{order['id']}/reorder",
         headers=headers_a,
         json={"replace_existing_cart": False},
     )
-    assert conflict.status_code == 409
-    assert other_rest.id in conflict.json()["detail"]
+    assert merged.status_code == 200, merged.text
+    mdata = merged.json()
+    assert mdata["cart"]["is_multi_restaurant"] is True
+    assert {i["dish_id"] for i in mdata["cart"]["items"]} == {other_dish.id, dish1.id}
 
     # Explicit replace_existing_cart=True replaces cart with order's restaurant
     replaced = client.post(
@@ -263,6 +265,7 @@ def test_reorder_closed_restaurant_cart_conflict_and_cross_user_isolation(
     rdata = replaced.json()
     assert rdata["restaurant_name"] == rest.name
     assert rdata["cart"]["restaurant_id"] == rest.id
+    assert len(rdata["cart"]["items"]) == 1
     assert rdata["cart"]["items"][0]["dish_id"] == dish1.id
 
 

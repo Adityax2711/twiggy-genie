@@ -8,12 +8,13 @@ import {
   Plus,
   ShieldCheck,
   ShoppingBag,
+  Store,
   Tag,
   Trash2,
   X,
 } from 'lucide-react'
 import { api } from '../api/client'
-import type { Cart, Order, OrderPreview } from '../types/api'
+import type { Cart, CartRestaurantGroup, Order, OrderPreview, OrderRestaurantGroup } from '../types/api'
 import { formatINR, getDishImage } from '../utils/cuisineVisuals'
 import { FoodImage } from './FoodImage'
 
@@ -47,6 +48,53 @@ export function CartPanel({
   const [busy, setBusy] = useState(false)
 
   const itemCount = cart?.item_count ?? 0
+
+  const cartGroups: CartRestaurantGroup[] = (() => {
+    if (!cart || cart.items.length === 0) return []
+    if (cart.restaurant_groups && cart.restaurant_groups.length > 0) {
+      return cart.restaurant_groups
+    }
+    const grouped = new Map<string, CartRestaurantGroup>()
+    for (const item of cart.items) {
+      const rid = item.restaurant_id || cart.restaurant_id || 'restaurant'
+      const rname = item.restaurant_name || cart.restaurant_name || rid
+      const existing = grouped.get(rid)
+      if (existing) {
+        existing.item_count += item.quantity
+        existing.subtotal += item.line_total
+        existing.items.push(item)
+      } else {
+        grouped.set(rid, {
+          restaurant_id: rid,
+          restaurant_name: rname,
+          cuisine: item.restaurant_cuisine || null,
+          is_open: item.restaurant_is_open ?? cart.restaurant_is_open ?? true,
+          item_count: item.quantity,
+          subtotal: item.line_total,
+          items: [item],
+        })
+      }
+    }
+    return Array.from(grouped.values())
+  })()
+
+  const hasClosedRestaurant = cartGroups.some((g) => !g.is_open)
+
+  const previewGroups: OrderRestaurantGroup[] = (() => {
+    if (!preview) return []
+    if (preview.restaurant_groups && preview.restaurant_groups.length > 0) {
+      return preview.restaurant_groups
+    }
+    return [
+      {
+        restaurant_id: preview.restaurant_id,
+        restaurant_name: preview.restaurant_name,
+        item_count: preview.items.reduce((acc, it) => acc + it.quantity, 0),
+        subtotal: preview.subtotal,
+        items: preview.items,
+      },
+    ]
+  })()
 
   useEffect(() => {
     if (!cart || cart.items.length === 0) {
@@ -209,11 +257,13 @@ export function CartPanel({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {cart?.restaurant_name
-                    ? cart.restaurant_name
-                    : itemCount > 0
-                      ? `${itemCount} item${itemCount > 1 ? 's' : ''}`
-                      : 'Fresh basket ready'}
+                  {cartGroups.length > 1
+                    ? `${cartGroups.length} kitchens · ${itemCount} items`
+                    : cartGroups.length === 1
+                      ? cartGroups[0].restaurant_name
+                      : itemCount > 0
+                        ? `${itemCount} item${itemCount > 1 ? 's' : ''}`
+                        : 'Fresh basket ready'}
                 </p>
               </div>
             </div>
@@ -262,69 +312,92 @@ export function CartPanel({
                 </p>
               </div>
             ) : (
-              cart.items.map((item) => (
-                <div key={item.id} className="cart-item-row">
-                  <div className="cart-item-thumb">
-                    <FoodImage src={getDishImage(item.dish_name)} alt={item.dish_name} />
-                  </div>
-                  <div className="cart-item-meta">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span
-                        className={`diet-dot ${item.veg_type}`}
-                        title={item.veg_type}
-                        aria-label={item.veg_type}
-                      />
-                      <span className="cart-item-title">{item.dish_name}</span>
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                      {formatINR(item.unit_price)} each
-                    </div>
-                    <div className="cart-item-controls">
-                      <div className="qty-stepper">
-                        <button
-                          className="qty-btn"
-                          onClick={() => handleQty(item.dish_id, item.quantity - 1)}
-                          disabled={busy}
-                          aria-label={`Decrease ${item.dish_name}`}
-                        >
-                          <Minus size={11} />
-                        </button>
-                        <span
-                          style={{
-                            fontSize: '0.8rem',
-                            fontWeight: 800,
-                            minWidth: 16,
-                            textAlign: 'center',
-                          }}
-                        >
-                          {item.quantity}
-                        </span>
-                        <button
-                          className="qty-btn"
-                          onClick={() => handleQty(item.dish_id, item.quantity + 1)}
-                          disabled={busy}
-                          aria-label={`Increase ${item.dish_name}`}
-                        >
-                          <Plus size={11} />
-                        </button>
+              cartGroups.map((group) => (
+                <div key={group.restaurant_id} className="cart-rest-group">
+                  <div className="cart-rest-header">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="cart-rest-title">
+                        <Store size={13} color="var(--accent-strong)" />
+                        <span>{group.restaurant_name}</span>
+                        {!group.is_open && (
+                          <span className="pill pill-danger" style={{ fontSize: '0.62rem', padding: '1px 6px' }}>
+                            Closed
+                          </span>
+                        )}
                       </div>
+                      <div className="cart-rest-meta">
+                        {group.cuisine ? `${group.cuisine} · ` : ''}
+                        {group.item_count} item{group.item_count > 1 ? 's' : ''}
+                      </div>
+                    </div>
+                    <span className="cart-rest-subtotal">{formatINR(group.subtotal)}</span>
+                  </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <strong style={{ fontSize: '0.85rem', fontFamily: 'var(--font-display)' }}>
-                          {formatINR(item.line_total)}
-                        </strong>
-                        <button
-                          className="cart-remove-btn"
-                          onClick={() => handleRemove(item.dish_id, item.dish_name)}
-                          disabled={busy}
-                          title={`Remove ${item.dish_name}`}
-                          aria-label={`Remove ${item.dish_name}`}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                  {group.items.map((item) => (
+                    <div key={item.id} className="cart-item-row">
+                      <div className="cart-item-thumb">
+                        <FoodImage src={getDishImage(item.dish_name)} alt={item.dish_name} />
+                      </div>
+                      <div className="cart-item-meta">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span
+                            className={`diet-dot ${item.veg_type}`}
+                            title={item.veg_type}
+                            aria-label={item.veg_type}
+                          />
+                          <span className="cart-item-title">{item.dish_name}</span>
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          {formatINR(item.unit_price)} each
+                        </div>
+                        <div className="cart-item-controls">
+                          <div className="qty-stepper">
+                            <button
+                              className="qty-btn"
+                              onClick={() => handleQty(item.dish_id, item.quantity - 1)}
+                              disabled={busy}
+                              aria-label={`Decrease ${item.dish_name}`}
+                            >
+                              <Minus size={11} />
+                            </button>
+                            <span
+                              style={{
+                                fontSize: '0.8rem',
+                                fontWeight: 800,
+                                minWidth: 16,
+                                textAlign: 'center',
+                              }}
+                            >
+                              {item.quantity}
+                            </span>
+                            <button
+                              className="qty-btn"
+                              onClick={() => handleQty(item.dish_id, item.quantity + 1)}
+                              disabled={busy}
+                              aria-label={`Increase ${item.dish_name}`}
+                            >
+                              <Plus size={11} />
+                            </button>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <strong style={{ fontSize: '0.85rem', fontFamily: 'var(--font-display)' }}>
+                              {formatINR(item.line_total)}
+                            </strong>
+                            <button
+                              className="cart-remove-btn"
+                              onClick={() => handleRemove(item.dish_id, item.dish_name)}
+                              disabled={busy}
+                              title={`Remove ${item.dish_name}`}
+                              aria-label={`Remove ${item.dish_name}`}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  ))}
                 </div>
               ))
             )}
@@ -429,10 +502,10 @@ export function CartPanel({
                 </div>
               )}
 
-              {cart.restaurant_is_open === false && (
+              {hasClosedRestaurant && (
                 <div className="cart-warning-box" style={{ background: 'var(--danger-soft)', borderColor: 'rgba(217,70,62,0.35)', color: 'var(--danger)' }}>
                   <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-                  <span>This restaurant is currently closed. Checkout is paused.</span>
+                  <span>One or more restaurants in your cart are closed. Remove those items to check out.</span>
                 </div>
               )}
 
@@ -440,7 +513,7 @@ export function CartPanel({
                 className="btn btn-primary btn-pill"
                 style={{ width: '100%', padding: '12px 16px', fontSize: '0.92rem' }}
                 onClick={handleOpenCheckout}
-                disabled={busy || cart.restaurant_is_open === false}
+                disabled={busy || hasClosedRestaurant}
               >
                 <ShieldCheck size={17} /> Review & Checkout
                 {preview ? ` · ${formatINR(preview.total_amount)}` : ''}
@@ -465,7 +538,13 @@ export function CartPanel({
                   Review Order Summary
                 </h2>
                 <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  From <strong>{preview.restaurant_name}</strong> · Verified server pricing
+                  From{' '}
+                  <strong>
+                    {previewGroups.length > 1
+                      ? `${previewGroups.length} kitchens (${previewGroups.map((g) => g.restaurant_name).join(', ')})`
+                      : preview.restaurant_name}
+                  </strong>{' '}
+                  · Verified server pricing
                 </p>
               </div>
               <button className="icon-btn" onClick={() => setCheckoutOpen(false)} aria-label="Close review">
@@ -481,18 +560,37 @@ export function CartPanel({
                 padding: '12px 14px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 7,
+                gap: 8,
               }}
             >
-              {preview.items.map((line) => (
-                <div
-                  key={line.dish_id}
-                  style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem' }}
-                >
-                  <span>
-                    {line.quantity} × {line.dish_name}
-                  </span>
-                  <strong>{formatINR(line.line_total)}</strong>
+              {previewGroups.map((group) => (
+                <div key={group.restaurant_id} className="order-rest-group-box">
+                  <div className="order-rest-group-head">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Store size={13} color="var(--accent-strong)" />
+                      {group.restaurant_name}
+                      {group.cuisine ? (
+                        <small style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+                          · {group.cuisine}
+                        </small>
+                      ) : null}
+                    </span>
+                    <span>{formatINR(group.subtotal)}</span>
+                  </div>
+                  {group.items.map((line) => (
+                    <div
+                      key={line.dish_id}
+                      style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}
+                    >
+                      <span>
+                        {line.quantity} × {line.dish_name}{' '}
+                        <small style={{ color: 'var(--text-secondary)' }}>
+                          ({formatINR(line.unit_price)} ea)
+                        </small>
+                      </span>
+                      <strong>{formatINR(line.line_total)}</strong>
+                    </div>
+                  ))}
                 </div>
               ))}
               <div

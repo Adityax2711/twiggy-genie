@@ -11,7 +11,6 @@ from app.schemas.cart import (
 )
 from app.services.cart_service import (
     CartItemNotFoundError,
-    DifferentRestaurantCartError,
     DishNotFoundError,
     DishUnavailableError,
     RestaurantClosedError,
@@ -58,7 +57,6 @@ def add_cart_item(
     except (
         RestaurantClosedError,
         DishUnavailableError,
-        DifferentRestaurantCartError,
     ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

@@ -44,6 +44,7 @@ def _canonical_cart_snapshot(
         (
             {
                 "dish_id": line.dish_id,
+                "restaurant_id": line.restaurant_id or preview.restaurant_id,
                 "quantity": line.quantity,
                 "unit_price": line.unit_price,
                 "line_total": line.line_total,
@@ -52,8 +53,10 @@ def _canonical_cart_snapshot(
         ),
         key=lambda item: item["dish_id"],
     )
+    restaurant_ids = sorted({item["restaurant_id"] for item in sorted_items})
     return {
         "restaurant_id": preview.restaurant_id,
+        "restaurant_ids": restaurant_ids,
         "items": sorted_items,
         "subtotal": preview.subtotal,
         "delivery_fee": preview.delivery_fee,

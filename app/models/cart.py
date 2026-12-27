@@ -91,6 +91,12 @@ class CartItem(Base):
         nullable=False,
         index=True,
     )
+    restaurant_id: Mapped[str | None] = mapped_column(
+        String(32),
+        ForeignKey("restaurants.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -106,3 +112,4 @@ class CartItem(Base):
 
     cart: Mapped[Cart] = relationship("Cart", back_populates="items")
     dish: Mapped[Dish] = relationship("Dish")
+    restaurant: Mapped[Restaurant | None] = relationship("Restaurant")

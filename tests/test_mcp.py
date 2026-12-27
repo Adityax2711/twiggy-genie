@@ -309,12 +309,12 @@ def test_mcp_cart_isolation_and_validations(
     )
     assert is_err
 
-    # Restaurant mixing prevention (R002 dish while cart has R001)
+    # Multi-restaurant cart allowed (R002 dish alongside R001)
     r002_dish = db_session.execute(
-        select(Dish).where(Dish.restaurant_id == "R002")
+        select(Dish).where(Dish.restaurant_id == "R002", Dish.is_available.is_(True))
     ).scalars().first()
     assert r002_dish is not None
-    is_err, mix_err = asyncio.run(
+    is_err, multi_cart = asyncio.run(
         _mcp_call(
             live_mcp_url,
             token_a,
@@ -322,8 +322,10 @@ def test_mcp_cart_isolation_and_validations(
             {"restaurant_id": "R002", "dish_id": r002_dish.id, "quantity": 1},
         )
     )
-    assert is_err
-    assert "different restaurant" in str(mix_err).lower()
+    assert not is_err
+    assert multi_cart["is_multi_restaurant"] is True
+    assert multi_cart["restaurant_count"] == 2
+    assert {g["restaurant_id"] for g in multi_cart["restaurant_groups"]} == {"R001", "R002"}
 
     # Closed restaurant -> rejected
     closed_r = db_session.execute(

@@ -64,6 +64,10 @@ export interface Dish {
 export interface CartItem {
   id: string
   dish_id: string
+  restaurant_id?: string | null
+  restaurant_name?: string | null
+  restaurant_cuisine?: string | null
+  restaurant_is_open?: boolean | null
   dish_name: string
   veg_type: VegType
   jain_friendly: boolean
@@ -74,28 +78,57 @@ export interface CartItem {
   is_available: boolean
 }
 
+export interface CartRestaurantGroup {
+  restaurant_id: string
+  restaurant_name: string
+  cuisine?: string | null
+  is_open: boolean
+  item_count: number
+  subtotal: number
+  items: CartItem[]
+}
+
 export interface Cart {
   id: string | null
   user_id: string
   restaurant_id: string | null
   restaurant_name: string | null
   restaurant_is_open: boolean | null
+  restaurant_count?: number
+  is_multi_restaurant?: boolean
+  restaurant_groups?: CartRestaurantGroup[]
   items: CartItem[]
   item_count: number
   subtotal: number
   updated_at: string | null
 }
 
+export interface OrderLinePreview {
+  dish_id: string
+  restaurant_id?: string | null
+  restaurant_name?: string | null
+  dish_name: string
+  unit_price: number
+  quantity: number
+  line_total: number
+}
+
+export interface OrderRestaurantGroup {
+  restaurant_id: string
+  restaurant_name: string
+  cuisine?: string | null
+  item_count: number
+  subtotal: number
+  items: OrderLinePreview[]
+}
+
 export interface OrderPreview {
   restaurant_id: string
   restaurant_name: string
-  items: {
-    dish_id: string
-    dish_name: string
-    unit_price: number
-    quantity: number
-    line_total: number
-  }[]
+  restaurant_count?: number
+  is_multi_restaurant?: boolean
+  restaurant_groups?: OrderRestaurantGroup[]
+  items: OrderLinePreview[]
   subtotal: number
   delivery_fee: number
   tax_amount: number
@@ -297,6 +330,9 @@ export interface Order {
   user_id: string
   restaurant_id: string
   restaurant_name?: string | null
+  restaurant_count?: number
+  is_multi_restaurant?: boolean
+  restaurant_groups?: OrderRestaurantGroup[]
   status: OrderStatus
   subtotal: number
   delivery_fee: number
@@ -313,6 +349,8 @@ export interface Order {
   items: {
     id: string
     dish_id: string
+    restaurant_id?: string | null
+    restaurant_name?: string | null
     dish_name: string
     unit_price: number
     quantity: number

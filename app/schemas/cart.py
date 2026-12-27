@@ -22,6 +22,10 @@ class CartItemUpdateRequest(BaseModel):
 class CartItemResponse(BaseModel):
     id: UUID
     dish_id: str
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
+    restaurant_cuisine: str | None = None
+    restaurant_is_open: bool | None = None
     dish_name: str
     veg_type: VegType
     jain_friendly: bool
@@ -32,12 +36,25 @@ class CartItemResponse(BaseModel):
     is_available: bool
 
 
+class CartRestaurantGroup(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    cuisine: str | None = None
+    is_open: bool = True
+    item_count: int = 0
+    subtotal: int = 0
+    items: list[CartItemResponse] = Field(default_factory=list)
+
+
 class CartResponse(BaseModel):
     id: UUID | None = None
     user_id: UUID
     restaurant_id: str | None = None
     restaurant_name: str | None = None
     restaurant_is_open: bool | None = None
+    restaurant_count: int = 0
+    is_multi_restaurant: bool = False
+    restaurant_groups: list[CartRestaurantGroup] = Field(default_factory=list)
     items: list[CartItemResponse] = Field(default_factory=list)
     item_count: int = 0
     subtotal: int = 0

@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.cart import Cart, CartItem
+from app.models.dish import Dish
 from app.models.enums import OrderStatus
 from app.models.order import Order, OrderItem, OrderStatusHistory
 from app.models.restaurant import Restaurant
@@ -15,6 +16,7 @@ from app.schemas.order import (
     OrderLinePreview,
     OrderPreviewRequest,
     OrderPreviewResponse,
+    OrderRestaurantGroup,
 )
 from app.services.cart_service import DishUnavailableError, RestaurantClosedError
 from app.services.guardrail_service import (
@@ -60,6 +62,7 @@ class InvalidStatusTransitionError(Exception):
 class _ComputedOrderTotals:
     cart: Cart
     restaurant: Restaurant
+    restaurant_groups: list[OrderRestaurantGroup]
     lines: list[OrderLinePreview]
     subtotal: int
     delivery_fee: int
@@ -128,54 +131,84 @@ def _compute_order_from_cart(
         .where(Cart.user_id == user_id)
         .options(
             selectinload(Cart.restaurant),
-            selectinload(Cart.items).selectinload(CartItem.dish),
+            selectinload(Cart.items)
+            .selectinload(CartItem.dish)
+            .selectinload(Dish.restaurant),
+            selectinload(Cart.items).selectinload(CartItem.restaurant),
         )
     )
     cart = db.execute(cart_stmt).scalar_one_or_none()
-    if cart is None or not cart.items or cart.restaurant is None:
+    if cart is None or not cart.items:
         raise EmptyCartError("Your cart is empty.")
-
-    restaurant = cart.restaurant
-    if not restaurant.is_open:
-        raise RestaurantClosedError(
-            f"Restaurant '{restaurant.name}' ({restaurant.id}) is currently closed and cannot accept orders."
-        )
 
     profile = db.execute(
         select(UserProfile).where(UserProfile.user_id == user_id)
     ).scalar_one_or_none()
 
     lines: list[OrderLinePreview] = []
+    groups_map: dict[str, OrderRestaurantGroup] = {}
+    unique_restaurants: dict[str, Restaurant] = {}
     subtotal = 0
     max_prep_minutes = 0
 
     for item in cart.items:
         dish = item.dish
+        rest = item.restaurant or dish.restaurant
+        if rest is None:
+            raise RestaurantClosedError(
+                f"Restaurant for dish '{dish.name}' ({dish.id}) is no longer available."
+            )
+        if not rest.is_open:
+            raise RestaurantClosedError(
+                f"Restaurant '{rest.name}' ({rest.id}) is currently closed and cannot accept orders."
+            )
         if not dish.is_available:
             raise DishUnavailableError(
                 f"Dish '{dish.name}' ({dish.id}) is currently out of stock."
             )
         validate_dish_for_profile(dish, profile)
+        unique_restaurants[rest.id] = rest
+
         line_total = dish.price * item.quantity
         subtotal += line_total
         max_prep_minutes = max(max_prep_minutes, dish.prep_minutes)
-        lines.append(
-            OrderLinePreview(
-                dish_id=dish.id,
-                dish_name=dish.name,
-                unit_price=dish.price,
-                quantity=item.quantity,
-                line_total=line_total,
-            )
+        line = OrderLinePreview(
+            dish_id=dish.id,
+            restaurant_id=rest.id,
+            restaurant_name=rest.name,
+            dish_name=dish.name,
+            unit_price=dish.price,
+            quantity=item.quantity,
+            line_total=line_total,
         )
+        lines.append(line)
+
+        group = groups_map.get(rest.id)
+        if group is None:
+            group = OrderRestaurantGroup(
+                restaurant_id=rest.id,
+                restaurant_name=rest.name,
+                cuisine=rest.cuisine,
+                item_count=0,
+                subtotal=0,
+                items=[],
+            )
+            groups_map[rest.id] = group
+        group.item_count += item.quantity
+        group.subtotal += line_total
+        group.items.append(line)
+
+    restaurant_groups = list(groups_map.values())
+    primary_restaurant = unique_restaurants[restaurant_groups[0].restaurant_id]
 
     discount_amount, promo_applied = _compute_discount(subtotal, payload.promo_code)
+    # Single order-level delivery fee & GST avoids duplicate charges on multi-restaurant orders.
     delivery_fee = 0 if subtotal >= FREE_DELIVERY_THRESHOLD else BASE_DELIVERY_FEE
     tax_amount = round(subtotal * GST_RATE)
     total_amount = max(0, subtotal - discount_amount + delivery_fee + tax_amount)
     budget_eval = evaluate_budget_guardrails(total_amount, profile)
 
-    delivery_city = profile.city if profile else restaurant.city
+    delivery_city = profile.city if profile else primary_restaurant.city
     delivery_address = (
         payload.delivery_address
         if payload.delivery_address is not None
@@ -192,14 +225,16 @@ def _compute_order_from_cart(
         else (profile.longitude if profile else None)
     )
 
-    travel_minutes = _estimate_travel_minutes(
-        restaurant, delivery_latitude, delivery_longitude
+    travel_minutes = max(
+        _estimate_travel_minutes(r, delivery_latitude, delivery_longitude)
+        for r in unique_restaurants.values()
     )
     estimated_delivery_minutes = max_prep_minutes + travel_minutes
 
     return _ComputedOrderTotals(
         cart=cart,
-        restaurant=restaurant,
+        restaurant=primary_restaurant,
+        restaurant_groups=restaurant_groups,
         lines=lines,
         subtotal=subtotal,
         delivery_fee=delivery_fee,
@@ -225,6 +260,9 @@ def preview_order(
     return OrderPreviewResponse(
         restaurant_id=computed.restaurant.id,
         restaurant_name=computed.restaurant.name,
+        restaurant_count=len(computed.restaurant_groups),
+        is_multi_restaurant=len(computed.restaurant_groups) > 1,
+        restaurant_groups=computed.restaurant_groups,
         items=computed.lines,
         subtotal=computed.subtotal,
         delivery_fee=computed.delivery_fee,
@@ -247,7 +285,10 @@ def _load_user_order(db: Session, user_id: UUID, order_id: UUID) -> Order:
         select(Order)
         .where(Order.id == order_id, Order.user_id == user_id)
         .options(
-            selectinload(Order.items),
+            selectinload(Order.items).selectinload(OrderItem.restaurant),
+            selectinload(Order.items)
+            .selectinload(OrderItem.dish)
+            .selectinload(Dish.restaurant),
             selectinload(Order.status_history),
             selectinload(Order.restaurant),
         )
@@ -297,6 +338,8 @@ def create_order_from_cart(
             OrderItem(
                 order_id=order.id,
                 dish_id=line.dish_id,
+                restaurant_id=line.restaurant_id or computed.restaurant.id,
+                restaurant_name=line.restaurant_name or computed.restaurant.name,
                 dish_name=line.dish_name,
                 unit_price=line.unit_price,
                 quantity=line.quantity,
@@ -339,7 +382,10 @@ def list_user_orders(
 
     items_stmt = (
         base_stmt.options(
-            selectinload(Order.items),
+            selectinload(Order.items).selectinload(OrderItem.restaurant),
+            selectinload(Order.items)
+            .selectinload(OrderItem.dish)
+            .selectinload(Dish.restaurant),
             selectinload(Order.status_history),
             selectinload(Order.restaurant),
         )
@@ -389,31 +435,23 @@ def reorder_previous_order_to_cart(
     user_id: UUID,
     order_id: UUID,
     *,
-    replace_existing_cart: bool = True,
+    replace_existing_cart: bool = False,
 ) -> dict:
-    """Revalidate a previous authenticated order and load eligible dishes into the cart.
+    """Revalidate a previous authenticated order (single- or multi-restaurant) into the cart.
 
     Never places an order automatically. Always rechecks:
     - order ownership
-    - restaurant open status
+    - per-dish restaurant open status
     - dish availability
     - current DB prices (reporting price differences)
     - current user dietary & allergen guardrails
     """
-    from app.models.dish import Dish
     from app.services.cart_service import clear_cart, get_cart_view
     from app.services.guardrail_service import GuardrailViolationError
 
     order = _load_user_order(db, user_id, order_id)
-    restaurant = db.get(Restaurant, order.restaurant_id)
-    if restaurant is None:
-        raise RestaurantClosedError(
-            f"Restaurant '{order.restaurant_id}' is no longer available."
-        )
-    if not restaurant.is_open:
-        raise RestaurantClosedError(
-            f"Restaurant '{restaurant.name}' ({restaurant.id}) is currently closed and cannot accept reorders."
-        )
+    primary_restaurant = db.get(Restaurant, order.restaurant_id)
+    primary_name = primary_restaurant.name if primary_restaurant else order.restaurant_id
 
     profile = db.execute(
         select(UserProfile).where(UserProfile.user_id == user_id)
@@ -422,16 +460,36 @@ def reorder_previous_order_to_cart(
     added_items: list[dict] = []
     skipped_items: list[dict] = []
     price_changes: list[dict] = []
-    eligible_entries: list[tuple[Dish, int]] = []
+    eligible_entries: list[tuple[Dish, Restaurant, int]] = []
+    closed_count = 0
 
     for hist_item in order.items:
-        dish = db.get(Dish, hist_item.dish_id)
+        dish = db.execute(
+            select(Dish)
+            .where(Dish.id == hist_item.dish_id)
+            .options(selectinload(Dish.restaurant))
+        ).scalar_one_or_none()
         if dish is None:
             skipped_items.append(
                 {
                     "dish_id": hist_item.dish_id,
                     "dish_name": hist_item.dish_name,
                     "reason": "Dish is no longer on the menu.",
+                }
+            )
+            continue
+        item_rest = dish.restaurant
+        if item_rest is None or not item_rest.is_open:
+            closed_count += 1
+            skipped_items.append(
+                {
+                    "dish_id": dish.id,
+                    "dish_name": dish.name,
+                    "reason": (
+                        f"Restaurant '{item_rest.name}' is currently closed."
+                        if item_rest is not None
+                        else "Restaurant is no longer available."
+                    ),
                 }
             )
             continue
@@ -466,15 +524,21 @@ def reorder_previous_order_to_cart(
                 }
             )
 
-        eligible_entries.append((dish, hist_item.quantity))
+        eligible_entries.append((dish, item_rest, hist_item.quantity))
+
+    # Preserve single-restaurant closed 409 behavior when ALL items failed solely because their restaurant is closed.
+    if not eligible_entries and closed_count > 0 and closed_count == len(order.items):
+        raise RestaurantClosedError(
+            f"Restaurant '{primary_name}' ({order.restaurant_id}) is currently closed and cannot accept reorders."
+        )
 
     # Only clear or mutate the existing cart if at least one dish can be safely re-added.
     if not eligible_entries:
         cart_view = get_cart_view(db, user_id)
         return {
             "order_id": str(order.id),
-            "restaurant_id": restaurant.id,
-            "restaurant_name": restaurant.name,
+            "restaurant_id": order.restaurant_id,
+            "restaurant_name": primary_name,
             "cart": cart_view.model_dump(mode="json"),
             "added_items": [],
             "skipped_items": skipped_items,
@@ -493,30 +557,25 @@ def reorder_previous_order_to_cart(
         .options(selectinload(Cart.items))
     ).scalar_one_or_none()
     if cart is None:
-        cart = Cart(user_id=user_id, restaurant_id=restaurant.id)
+        cart = Cart(user_id=user_id, restaurant_id=eligible_entries[0][1].id)
         db.add(cart)
         db.flush()
-    elif cart.items and cart.restaurant_id != restaurant.id:
-        from app.services.cart_service import DifferentRestaurantCartError
-
-        raise DifferentRestaurantCartError(
-            f"Cart already contains items from restaurant '{cart.restaurant_id}'. "
-            "Set replace_existing_cart=true or clear your cart before reordering."
-        )
-    else:
-        cart.restaurant_id = restaurant.id
+    elif cart.restaurant_id is None:
+        cart.restaurant_id = eligible_entries[0][1].id
 
     existing_by_dish = {ci.dish_id: ci for ci in cart.items}
 
-    for dish, qty in eligible_entries:
+    for dish, item_rest, qty in eligible_entries:
         if dish.id in existing_by_dish:
             existing_by_dish[dish.id].quantity = min(
                 50, existing_by_dish[dish.id].quantity + qty
             )
+            existing_by_dish[dish.id].restaurant_id = item_rest.id
         else:
             new_ci = CartItem(
                 cart_id=cart.id,
                 dish_id=dish.id,
+                restaurant_id=item_rest.id,
                 quantity=min(50, qty),
             )
             db.add(new_ci)
@@ -525,6 +584,8 @@ def reorder_previous_order_to_cart(
         added_items.append(
             {
                 "dish_id": dish.id,
+                "restaurant_id": item_rest.id,
+                "restaurant_name": item_rest.name,
                 "dish_name": dish.name,
                 "quantity": qty,
                 "current_unit_price": dish.price,
@@ -548,8 +609,8 @@ def reorder_previous_order_to_cart(
 
     return {
         "order_id": str(order.id),
-        "restaurant_id": restaurant.id,
-        "restaurant_name": restaurant.name,
+        "restaurant_id": order.restaurant_id,
+        "restaurant_name": primary_name,
         "cart": cart_view.model_dump(mode="json"),
         "added_items": added_items,
         "skipped_items": skipped_items,

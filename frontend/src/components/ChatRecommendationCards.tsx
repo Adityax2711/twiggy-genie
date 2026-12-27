@@ -9,11 +9,6 @@ import {
   Store,
 } from 'lucide-react'
 import { api } from '../api/client'
-import {
-  extractRestaurantIdFromConflict,
-  isDifferentRestaurantError,
-  useCartConflict,
-} from './ReplaceCartModal'
 import type { Cart, ConversationMessage } from '../types/api'
 import { formatINR } from '../utils/cuisineVisuals'
 
@@ -132,7 +127,6 @@ export function ChatRecommendationCards({
   notify,
 }: ChatRecommendationCardsProps) {
   const [addingId, setAddingId] = useState<string | null>(null)
-  const cartConflict = useCartConflict()
 
   if (!cards.length) return null
 
@@ -143,18 +137,7 @@ export function ChatRecommendationCards({
       onCartUpdated(updated)
       notify(`Added ${card.dish_name} to cart`)
     } catch (err) {
-      if (isDifferentRestaurantError(err) && cartConflict) {
-        cartConflict.requestReplaceCart({
-          dishId: card.dish_id,
-          dishName: card.dish_name,
-          quantity: 1,
-          newRestaurantId: card.restaurant_id,
-          newRestaurantName: card.restaurant_name,
-          currentRestaurantId: extractRestaurantIdFromConflict(err instanceof Error ? err.message : ''),
-        })
-      } else {
-        notify(err instanceof Error ? err.message : 'Could not add dish', 'error')
-      }
+      notify(err instanceof Error ? err.message : 'Could not add dish', 'error')
     } finally {
       setAddingId(null)
     }

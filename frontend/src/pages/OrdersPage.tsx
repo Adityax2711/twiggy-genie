@@ -18,8 +18,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { api } from '../api/client'
-import { isDifferentRestaurantError } from '../components/ReplaceCartModal'
-import type { Cart, Order, OrderStatus, Restaurant } from '../types/api'
+import type { Cart, Order, OrderRestaurantGroup, OrderStatus, Restaurant } from '../types/api'
 import { formatINR } from '../utils/cuisineVisuals'
 
 interface OrdersPageProps {
@@ -93,7 +92,6 @@ export function OrdersPage({
   orders,
   loadingOrders,
   ordersError,
-  cart,
   restaurants,
   onRefreshOrders,
   onCartUpdated,
@@ -107,7 +105,6 @@ export function OrdersPage({
   const [detailCache, setDetailCache] = useState<Record<string, Order>>({})
   const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null)
   const [detailError, setDetailError] = useState<Record<string, string>>({})
-  const [conflictOrder, setConflictOrder] = useState<Order | null>(null)
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [cancelNote, setCancelNote] = useState('')
   const [reorderNotice, setReorderNotice] = useState<{
@@ -125,11 +122,46 @@ export function OrdersPage({
   )
 
   const getRestaurantName = (order: Order): string => {
+    const groups = order.restaurant_groups
+    if (groups && groups.length > 1) {
+      return groups.map((g) => g.restaurant_name).join(' + ')
+    }
     return (
       order.restaurant_name ||
       restaurantMap.get(order.restaurant_id)?.name ||
       `Restaurant ${order.restaurant_id}`
     )
+  }
+
+  const getOrderGroups = (order: Order): OrderRestaurantGroup[] => {
+    if (order.restaurant_groups && order.restaurant_groups.length > 0) {
+      return order.restaurant_groups
+    }
+    const grouped = new Map<string, OrderRestaurantGroup>()
+    for (const item of order.items) {
+      const rid = item.restaurant_id || order.restaurant_id
+      const rname =
+        item.restaurant_name ||
+        restaurantMap.get(rid)?.name ||
+        (rid === order.restaurant_id ? order.restaurant_name : null) ||
+        rid
+      const existing = grouped.get(rid)
+      if (existing) {
+        existing.item_count += item.quantity
+        existing.subtotal += item.line_total
+        existing.items.push(item)
+      } else {
+        grouped.set(rid, {
+          restaurant_id: rid,
+          restaurant_name: rname,
+          cuisine: restaurantMap.get(rid)?.cuisine || null,
+          item_count: item.quantity,
+          subtotal: item.line_total,
+          items: [item],
+        })
+      }
+    }
+    return Array.from(grouped.values())
   }
 
   const activeOrdersCount = useMemo(
@@ -222,14 +254,13 @@ export function OrdersPage({
     }
   }
 
-  const executeReorder = async (order: Order, replaceExistingCart: boolean) => {
+  const executeReorder = async (order: Order, replaceExistingCart = false) => {
     setBusyId(order.id)
     setReorderNotice(null)
     try {
       const res = await api.reorderOrder(token, order.id, replaceExistingCart)
-      setConflictOrder(null)
       onCartUpdated(res.cart)
-      const restName = res.restaurant_name || getRestaurantName(order)
+      const restName = getRestaurantName(order) || res.restaurant_name
 
       if (
         res.skipped_items.length ||
@@ -258,21 +289,11 @@ export function OrdersPage({
         onOpenCartDrawer()
       }
     } catch (err) {
-      if (!replaceExistingCart && isDifferentRestaurantError(err)) {
-        setConflictOrder(order)
-      } else {
-        notify(err instanceof Error ? err.message : 'Could not reorder meal', 'error')
-      }
+      notify(err instanceof Error ? err.message : 'Could not reorder meal', 'error')
     } finally {
       setBusyId(null)
     }
   }
-
-  const currentCartRestName =
-    cart?.restaurant_name ||
-    (cart?.restaurant_id ? restaurantMap.get(cart.restaurant_id)?.name : null) ||
-    cart?.restaurant_id ||
-    'another restaurant'
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -392,8 +413,18 @@ export function OrdersPage({
             const canCancel = cancelDisabledReason === null
             const nextStatus = NEXT_STATUS[order.status]
             const restName = getRestaurantName(detail)
-            const restMeta = restaurantMap.get(order.restaurant_id)
-            const isRestaurantOpen = restMeta ? restMeta.is_open : true
+            const orderGroups = getOrderGroups(detail)
+            const isMultiRest = orderGroups.length > 1
+            const restMeta = !isMultiRest ? restaurantMap.get(order.restaurant_id) : undefined
+            const hasAnyOpenKitchen = orderGroups.some((g) => {
+              const m = restaurantMap.get(g.restaurant_id)
+              return m ? m.is_open : true
+            })
+            const isRestaurantOpen = isMultiRest
+              ? hasAnyOpenKitchen
+              : restMeta
+                ? restMeta.is_open
+                : true
             const isExpanded = expandedId === order.id
             const isDetailLoading = detailLoadingId === order.id
             const currentDetailError = detailError[order.id]
@@ -428,6 +459,9 @@ export function OrdersPage({
                       <span className={`pill ${statusPillClass(order.status)}`}>
                         {order.status.replace(/_/g, ' ').toUpperCase()}
                       </span>
+                      {isMultiRest && (
+                        <span className="pill pill-accent">{orderGroups.length} Kitchens</span>
+                      )}
                       {restMeta && !restMeta.is_open && (
                         <span className="pill pill-neutral">Kitchen Closed</span>
                       )}
@@ -646,9 +680,13 @@ export function OrdersPage({
                             </dd>
                           </div>
                           <div>
-                            <dt>Restaurant</dt>
+                            <dt>{isMultiRest ? 'Restaurants' : 'Restaurant'}</dt>
                             <dd>
-                              {restName} ({detail.restaurant_id})
+                              {isMultiRest
+                                ? orderGroups
+                                    .map((g) => `${g.restaurant_name} (${g.restaurant_id})`)
+                                    .join(', ')
+                                : `${restName} (${detail.restaurant_id})`}
                             </dd>
                           </div>
                           <div>
@@ -671,17 +709,37 @@ export function OrdersPage({
                       <div className="order-detail-section">
                         <h4>Itemized Bill Breakdown</h4>
                         <div className="order-bill-rows">
-                          {detail.items.map((item) => (
-                            <div key={item.id} className="order-bill-item">
-                              <span>
-                                {item.quantity} × {item.dish_name}{' '}
-                                <small style={{ color: 'var(--text-secondary)' }}>
-                                  ({formatINR(item.unit_price)} each)
-                                </small>
-                              </span>
-                              <span>{formatINR(item.line_total)}</span>
-                            </div>
-                          ))}
+                          {isMultiRest
+                            ? orderGroups.map((group) => (
+                                <div key={group.restaurant_id} className="order-rest-group-box">
+                                  <div className="order-rest-group-head">
+                                    <span>{group.restaurant_name}</span>
+                                    <span>{formatINR(group.subtotal)}</span>
+                                  </div>
+                                  {group.items.map((item) => (
+                                    <div key={`${group.restaurant_id}-${item.dish_id}`} className="order-bill-item">
+                                      <span>
+                                        {item.quantity} × {item.dish_name}{' '}
+                                        <small style={{ color: 'var(--text-secondary)' }}>
+                                          ({formatINR(item.unit_price)} each)
+                                        </small>
+                                      </span>
+                                      <span>{formatINR(item.line_total)}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ))
+                            : detail.items.map((item) => (
+                                <div key={item.id} className="order-bill-item">
+                                  <span>
+                                    {item.quantity} × {item.dish_name}{' '}
+                                    <small style={{ color: 'var(--text-secondary)' }}>
+                                      ({formatINR(item.unit_price)} each)
+                                    </small>
+                                  </span>
+                                  <span>{formatINR(item.line_total)}</span>
+                                </div>
+                              ))}
                           <div className="order-bill-divider" />
                           <div className="order-bill-row">
                             <span>Subtotal</span>
@@ -884,78 +942,6 @@ export function OrdersPage({
         </div>
       )}
 
-      {/* Reorder Cart-Conflict Confirmation Modal */}
-      {conflictOrder && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reorder-conflict-title"
-        >
-          <div className="modal-card" style={{ maxWidth: 450 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
-                    background: 'var(--warning-soft)',
-                    color: 'var(--warning)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <AlertTriangle size={20} />
-                </div>
-                <div>
-                  <h2 id="reorder-conflict-title" style={{ fontSize: '1.14rem' }}>
-                    Replace cart to reorder?
-                  </h2>
-                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                    Orders can only contain items from one restaurant
-                  </p>
-                </div>
-              </div>
-              <button
-                className="icon-btn"
-                onClick={() => setConflictOrder(null)}
-                disabled={busyId === conflictOrder.id}
-                aria-label="Close reorder confirmation dialog"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <p style={{ fontSize: '0.9rem', color: 'var(--text)', lineHeight: 1.55 }}>
-              Your cart currently has items from <strong>{currentCartRestName}</strong>. Clear your
-              cart and reorder eligible items from{' '}
-              <strong>{getRestaurantName(conflictOrder)}</strong> using current menu prices?
-            </p>
-
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-pill"
-                onClick={() => setConflictOrder(null)}
-                disabled={busyId === conflictOrder.id}
-              >
-                Keep Cart
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-pill"
-                onClick={() => executeReorder(conflictOrder, true)}
-                disabled={busyId === conflictOrder.id}
-              >
-                <RotateCcw size={15} className={busyId === conflictOrder.id ? 'spin' : undefined} />
-                {busyId === conflictOrder.id ? 'Reordering...' : 'Clear & Reorder'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

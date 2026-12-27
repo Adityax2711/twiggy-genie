@@ -19,7 +19,6 @@ from app.schemas.order import (
     ReorderRequest,
 )
 from app.services.cart_service import (
-    DifferentRestaurantCartError,
     DishUnavailableError,
     RestaurantClosedError,
 )
@@ -263,7 +262,7 @@ def reorder_order(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except (RestaurantClosedError, DifferentRestaurantCartError) as exc:
+    except RestaurantClosedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),

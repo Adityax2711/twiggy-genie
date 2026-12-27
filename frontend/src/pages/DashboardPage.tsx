@@ -15,11 +15,6 @@ import {
 } from 'lucide-react'
 import { api } from '../api/client'
 import { FoodImage } from '../components/FoodImage'
-import {
-  extractRestaurantIdFromConflict,
-  isDifferentRestaurantError,
-  useCartConflict,
-} from '../components/ReplaceCartModal'
 import type { Cart, Dish, Order, Restaurant, UserProfile } from '../types/api'
 import {
   CUISINES,
@@ -71,7 +66,6 @@ export function DashboardPage({
   const [popularDishes, setPopularDishes] = useState<PopularDishItem[]>([])
   const [loadingDishes, setLoadingDishes] = useState(false)
   const [addingDishId, setAddingDishId] = useState<string | null>(null)
-  const cartConflict = useCartConflict()
 
   const cityRestaurants = useMemo(() => {
     const inCity = restaurants.filter(
@@ -167,18 +161,7 @@ export function DashboardPage({
       onCartUpdated(updated)
       notify(`Added ${item.dish.name} to cart`)
     } catch (err) {
-      if (isDifferentRestaurantError(err) && cartConflict) {
-        cartConflict.requestReplaceCart({
-          dishId: item.dish.id,
-          dishName: item.dish.name,
-          quantity: 1,
-          newRestaurantId: item.restaurant.id,
-          newRestaurantName: item.restaurant.name,
-          currentRestaurantId: extractRestaurantIdFromConflict(err instanceof Error ? err.message : ''),
-        })
-      } else {
-        notify(err instanceof Error ? err.message : 'Could not add dish to cart', 'error')
-      }
+      notify(err instanceof Error ? err.message : 'Could not add dish to cart', 'error')
     } finally {
       setAddingDishId(null)
     }
