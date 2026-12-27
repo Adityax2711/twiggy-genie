@@ -14,6 +14,7 @@ import {
 interface RestaurantsPageProps {
   token: string
   defaultCity: string
+  preloadedRestaurants?: Restaurant[]
   initialCuisine: string | null
   initialQuery: string | null
   initialRestaurant: Restaurant | null
@@ -25,6 +26,7 @@ interface RestaurantsPageProps {
 export function RestaurantsPage({
   token,
   defaultCity,
+  preloadedRestaurants,
   initialCuisine,
   initialQuery,
   initialRestaurant,
@@ -35,9 +37,10 @@ export function RestaurantsPage({
   const [city, setCity] = useState(defaultCity || '')
   const [cuisine, setCuisine] = useState(initialCuisine || '')
   const [query, setQuery] = useState(initialQuery || '')
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery || '')
   const [openOnly, setOpenOnly] = useState(true)
-  const [restaurants, setRestaurants] = useState<Restaurant[]>([])
-  const [loading, setLoading] = useState(true)
+  const [restaurants, setRestaurants] = useState<Restaurant[]>(preloadedRestaurants || [])
+  const [loading, setLoading] = useState(!preloadedRestaurants?.length)
 
   const [selected, setSelected] = useState<Restaurant | null>(initialRestaurant)
   const [menu, setMenu] = useState<Dish[]>([])
@@ -45,7 +48,18 @@ export function RestaurantsPage({
   const [vegFilter, setVegFilter] = useState('')
   const [jainOnly, setJainOnly] = useState(false)
   const [menuQuery, setMenuQuery] = useState('')
+  const [debouncedMenuQuery, setDebouncedMenuQuery] = useState('')
   const [addingDishId, setAddingDishId] = useState<string | null>(null)
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 280)
+    return () => window.clearTimeout(t)
+  }, [query])
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedMenuQuery(menuQuery.trim()), 280)
+    return () => window.clearTimeout(t)
+  }, [menuQuery])
 
   useEffect(() => {
     setCity(defaultCity || '')
@@ -75,6 +89,19 @@ export function RestaurantsPage({
   }, [initialRestaurant])
 
   useEffect(() => {
+    // Reuse preloaded catalog in memory when no search text is entered (instant tab open!)
+    if (preloadedRestaurants && preloadedRestaurants.length > 0 && !debouncedQuery) {
+      const filtered = preloadedRestaurants.filter((r) => {
+        if (city && r.city.toLowerCase() !== city.toLowerCase()) return false
+        if (cuisine && r.cuisine.toLowerCase() !== cuisine.toLowerCase()) return false
+        if (openOnly && !r.is_open) return false
+        return true
+      })
+      setRestaurants(filtered)
+      setLoading(false)
+      return
+    }
+
     let cancelled = false
     setLoading(true)
     api
@@ -82,7 +109,7 @@ export function RestaurantsPage({
         city: city || undefined,
         cuisine: cuisine || undefined,
         is_open: openOnly ? true : undefined,
-        q: query.trim() || undefined,
+        q: debouncedQuery || undefined,
         limit: 120,
       })
       .then((res) => {
@@ -99,7 +126,7 @@ export function RestaurantsPage({
     return () => {
       cancelled = true
     }
-  }, [city, cuisine, openOnly, query])
+  }, [preloadedRestaurants, city, cuisine, openOnly, debouncedQuery])
 
   useEffect(() => {
     if (!selected) return
@@ -109,7 +136,7 @@ export function RestaurantsPage({
       .getRestaurantMenu(selected.id, {
         veg_type: vegFilter || undefined,
         jain_friendly: jainOnly || undefined,
-        q: menuQuery.trim() || undefined,
+        q: debouncedMenuQuery || undefined,
       })
       .then((res) => {
         if (!cancelled) setMenu(res.items)
@@ -125,7 +152,7 @@ export function RestaurantsPage({
     return () => {
       cancelled = true
     }
-  }, [selected?.id, vegFilter, jainOnly, menuQuery])
+  }, [selected?.id, vegFilter, jainOnly, debouncedMenuQuery])
 
   const handleAddToCart = async (dish: Dish) => {
     setAddingDishId(dish.id)

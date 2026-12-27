@@ -96,7 +96,6 @@ def create_order_confirmation(
     )
     db.add(confirmation)
     db.commit()
-    db.refresh(confirmation)
     return preview, confirmation
 
 

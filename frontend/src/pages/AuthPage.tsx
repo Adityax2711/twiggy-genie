@@ -2,11 +2,17 @@ import { useState, type FormEvent } from 'react'
 import { AlertTriangle, ShieldCheck, Sparkles, UtensilsCrossed } from 'lucide-react'
 import { api } from '../api/client'
 import { FoodImage } from '../components/FoodImage'
-import type { DietType } from '../types/api'
+import type { DietType, User, UserProfile } from '../types/api'
 import { CITIES } from '../utils/cuisineVisuals'
 
+interface AuthBootstrap {
+  user: User
+  profile: UserProfile
+  isNewGuest?: boolean
+}
+
 interface AuthPageProps {
-  onAuthenticated: (token: string) => void
+  onAuthenticated: (token: string, bootstrap?: AuthBootstrap) => void
   notify: (msg: string, type?: 'success' | 'error') => void
 }
 
@@ -79,7 +85,11 @@ export function AuthPage({ onAuthenticated, notify }: AuthPageProps) {
         address: address.trim() || null,
       })
       notify(`Welcome to Twiggy Genie, ${res.profile.full_name || trimmedName}!`)
-      onAuthenticated(res.access_token)
+      onAuthenticated(res.access_token, {
+        user: res.user,
+        profile: res.profile,
+        isNewGuest: true,
+      })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to create your profile.'
       setErrorBanner(msg)

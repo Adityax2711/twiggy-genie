@@ -40,7 +40,6 @@ export function CartPanel({
   const [promoInput, setPromoInput] = useState('')
   const [appliedPromo, setAppliedPromo] = useState<string | undefined>(undefined)
   const [preview, setPreview] = useState<OrderPreview | null>(null)
-  const [loadingPreview, setLoadingPreview] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   const [orderNotes, setOrderNotes] = useState('')
   const [highValueConfirmed, setHighValueConfirmed] = useState(false)
@@ -96,29 +95,13 @@ export function CartPanel({
     ]
   })()
 
+  // Invalidate any cached promo/preview totals whenever cart contents change
+  // — live subtotal/GST/delivery/total now come directly from backend CartResponse
+  // so Add/Qty/Remove clicks make ONE network request instead of TWO!
   useEffect(() => {
-    if (!cart || cart.items.length === 0) {
-      setPreview(null)
-      setHighValueConfirmed(false)
-      return
-    }
-    let cancelled = false
-    setLoadingPreview(true)
-    api
-      .previewOrder(token, appliedPromo, false)
-      .then((res) => {
-        if (!cancelled) setPreview(res)
-      })
-      .catch(() => {
-        if (!cancelled) setPreview(null)
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPreview(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [token, cart?.subtotal, cart?.item_count, cart?.restaurant_id, appliedPromo])
+    setPreview(null)
+    setHighValueConfirmed(false)
+  }, [cart?.subtotal, cart?.item_count, cart?.restaurant_count])
 
   const handleQty = async (dishId: string, nextQty: number) => {
     setBusy(true)
@@ -431,13 +414,7 @@ export function CartPanel({
                 </button>
               </div>
 
-              {loadingPreview && !preview ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div className="skeleton" style={{ height: 14, width: '100%' }} />
-                  <div className="skeleton" style={{ height: 14, width: '80%' }} />
-                  <div className="skeleton" style={{ height: 18, width: '100%' }} />
-                </div>
-              ) : preview ? (
+              {preview ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   <div className="price-row">
                     <span>Subtotal</span>
@@ -486,9 +463,29 @@ export function CartPanel({
                   </div>
                 </div>
               ) : (
-                <div className="price-row">
-                  <span>Cart Subtotal</span>
-                  <strong>{formatINR(cart.subtotal)}</strong>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <div className="price-row">
+                    <span>Subtotal</span>
+                    <span>{formatINR(cart.subtotal)}</span>
+                  </div>
+                  <div className="price-row">
+                    <span>GST (5%)</span>
+                    <span>{formatINR(cart.estimated_tax ?? 0)}</span>
+                  </div>
+                  <div className="price-row">
+                    <span>Delivery Fee</span>
+                    <span>
+                      {(cart.estimated_delivery_fee ?? 0) === 0 ? (
+                        <strong style={{ color: 'var(--green)' }}>FREE</strong>
+                      ) : (
+                        formatINR(cart.estimated_delivery_fee ?? 0)
+                      )}
+                    </span>
+                  </div>
+                  <div className="price-row total">
+                    <span>Est. Total</span>
+                    <span>{formatINR(cart.estimated_total ?? cart.subtotal)}</span>
+                  </div>
                 </div>
               )}
 
@@ -516,7 +513,11 @@ export function CartPanel({
                 disabled={busy || hasClosedRestaurant}
               >
                 <ShieldCheck size={17} /> Review & Checkout
-                {preview ? ` · ${formatINR(preview.total_amount)}` : ''}
+                {preview
+                  ? ` · ${formatINR(preview.total_amount)}`
+                  : cart.estimated_total
+                    ? ` · ${formatINR(cart.estimated_total)}`
+                    : ''}
               </button>
             </div>
           )}

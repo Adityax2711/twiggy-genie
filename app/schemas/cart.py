@@ -58,4 +58,7 @@ class CartResponse(BaseModel):
     items: list[CartItemResponse] = Field(default_factory=list)
     item_count: int = 0
     subtotal: int = 0
+    estimated_delivery_fee: int = 0
+    estimated_tax: int = 0
+    estimated_total: int = 0
     updated_at: datetime | None = None

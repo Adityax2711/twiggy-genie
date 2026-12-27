@@ -35,6 +35,12 @@ function resolveApiBase(): string {
 
 const API_BASE = resolveApiBase()
 
+let onUnauthorizedHandler: (() => void) | null = null
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorizedHandler = handler
+}
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -79,6 +85,9 @@ async function apiFetch<T>(
             ? (data as { message: string }).message
             : `Request failed (${res.status})`
         : `Request failed (${res.status})`
+    if (res.status === 401 && token && onUnauthorizedHandler) {
+      onUnauthorizedHandler()
+    }
     throw new ApiError(res.status, detail)
   }
   return data as T
@@ -383,6 +392,9 @@ export async function streamChat(
       if (errJson?.detail) message = String(errJson.detail)
     } catch {
       // ignore non-JSON error
+    }
+    if (res.status === 401 && token && onUnauthorizedHandler) {
+      onUnauthorizedHandler()
     }
     throw new ApiError(res.status, message)
   }

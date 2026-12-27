@@ -50,11 +50,20 @@ def compare_restaurants(
     dest_lat = profile.latitude if profile else None
     dest_lng = profile.longitude if profile else None
 
+    # Single batched query for all compared restaurants' dishes (eliminates N+1)
+    dishes_by_rest: dict[str, list[Dish]] = {r.id: [] for r in restaurants}
+    if restaurants:
+        all_dishes = list(
+            db.execute(
+                select(Dish).where(Dish.restaurant_id.in_([r.id for r in restaurants]))
+            ).scalars().all()
+        )
+        for d in all_dishes:
+            dishes_by_rest.setdefault(d.restaurant_id, []).append(d)
+
     rows: list[dict[str, Any]] = []
     for r in restaurants:
-        dishes = list(
-            db.execute(select(Dish).where(Dish.restaurant_id == r.id)).scalars().all()
-        )
+        dishes = dishes_by_rest.get(r.id, [])
         safe_available: list[Dish] = []
         for d in dishes:
             if not d.is_available:

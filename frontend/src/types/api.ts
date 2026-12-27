@@ -100,6 +100,9 @@ export interface Cart {
   items: CartItem[]
   item_count: number
   subtotal: number
+  estimated_delivery_fee?: number
+  estimated_tax?: number
+  estimated_total?: number
   updated_at: string | null
 }
 

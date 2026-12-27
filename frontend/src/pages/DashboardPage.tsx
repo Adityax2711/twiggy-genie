@@ -46,6 +46,8 @@ interface DashboardPageProps {
   notify: (msg: string, type?: 'success' | 'error') => void
 }
 
+const popularDishesCache = new Map<string, PopularDishItem[]>()
+
 export function DashboardPage({
   token,
   profile,
@@ -115,6 +117,14 @@ export function DashboardPage({
       return
     }
 
+    const cacheKey = `${activeCity}|${selectedCategory}|${profile?.diet || ''}`
+    const cached = popularDishesCache.get(cacheKey)
+    if (cached) {
+      setPopularDishes(cached)
+      setLoadingDishes(false)
+      return
+    }
+
     let cancelled = false
     setLoadingDishes(true)
     Promise.all(
@@ -138,7 +148,9 @@ export function DashboardPage({
         const combined = groups.flat()
         // Sort by backend rating descending, pick up to 6 diverse dishes
         combined.sort((a, b) => b.dish.rating - a.dish.rating)
-        setPopularDishes(combined.slice(0, 6))
+        const top = combined.slice(0, 6)
+        popularDishesCache.set(cacheKey, top)
+        setPopularDishes(top)
       })
       .finally(() => {
         if (!cancelled) setLoadingDishes(false)

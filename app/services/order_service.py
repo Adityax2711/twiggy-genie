@@ -555,6 +555,7 @@ def reorder_previous_order_to_cart(
         select(Cart)
         .where(Cart.user_id == user_id)
         .options(selectinload(Cart.items))
+        .execution_options(populate_existing=True)
     ).scalar_one_or_none()
     if cart is None:
         cart = Cart(user_id=user_id, restaurant_id=eligible_entries[0][1].id)

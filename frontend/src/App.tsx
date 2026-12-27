@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   BarChart3,
   Compass,
@@ -13,21 +13,41 @@ import {
   User as UserIcon,
   UtensilsCrossed,
 } from 'lucide-react'
-import { api } from './api/client'
+import { api, setUnauthorizedHandler } from './api/client'
 import { CartPanel } from './components/CartPanel'
 import { GenieAssistantDrawer } from './components/GenieAssistantDrawer'
 import { ToastHost, type ToastItem } from './components/ToastHost'
 import { AuthPage } from './pages/AuthPage'
-import { ChatPage } from './pages/ChatPage'
-import { ComparisonPage } from './pages/ComparisonPage'
 import { DashboardPage } from './pages/DashboardPage'
-import { OrdersPage } from './pages/OrdersPage'
-import { ProfilePage } from './pages/ProfilePage'
-import { RecommendationsPage } from './pages/RecommendationsPage'
 import { RestaurantsPage } from './pages/RestaurantsPage'
-import { SpendingDashboardPage } from './pages/SpendingDashboardPage'
 import type { Cart, Order, Restaurant, User, UserProfile } from './types/api'
 import { CITIES } from './utils/cuisineVisuals'
+
+// Stage C: Route-level code splitting for secondary tabs
+const ChatPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatPage })))
+const ComparisonPage = lazy(() =>
+  import('./pages/ComparisonPage').then((m) => ({ default: m.ComparisonPage })),
+)
+const OrdersPage = lazy(() => import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })))
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+)
+const RecommendationsPage = lazy(() =>
+  import('./pages/RecommendationsPage').then((m) => ({ default: m.RecommendationsPage })),
+)
+const SpendingDashboardPage = lazy(() =>
+  import('./pages/SpendingDashboardPage').then((m) => ({ default: m.SpendingDashboardPage })),
+)
+
+function TabFallback() {
+  return (
+    <div className="card" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="skeleton" style={{ height: 24, width: '35%', borderRadius: 8 }} />
+      <div className="skeleton" style={{ height: 14, width: '58%', borderRadius: 6 }} />
+      <div className="skeleton" style={{ height: 140, width: '100%', borderRadius: 14 }} />
+    </div>
+  )
+}
 
 type TabKey =
   | 'dashboard'
@@ -66,6 +86,8 @@ export function App() {
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [toasts, setToasts] = useState<ToastItem[]>([])
+  const skipInitialHydrateRef = useRef(false)
+  const loggingOutRef = useRef(false)
 
   const notify = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     const id = Date.now() + Math.random()
@@ -77,6 +99,7 @@ export function App() {
 
   const handleLogout = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY)
+    skipInitialHydrateRef.current = false
     setToken(null)
     setUser(null)
     setProfile(null)
@@ -87,6 +110,20 @@ export function App() {
     setAssistantOpen(false)
     setCartDrawerOpen(false)
   }, [])
+
+  // Global 401 handler: cleanly logs out once on any mid-session expired token
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (loggingOutRef.current) return
+      loggingOutRef.current = true
+      handleLogout()
+      notify('Session expired. Please sign in again.', 'error')
+      window.setTimeout(() => {
+        loggingOutRef.current = false
+      }, 600)
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [handleLogout, notify])
 
   const refreshCartAndOrders = useCallback(async () => {
     if (!token) return
@@ -114,6 +151,30 @@ export function App() {
   useEffect(() => {
     if (!token) return
     let cancelled = false
+
+    // Fast path right after Create Guest Profile: user, profile, empty cart & orders
+    // are already known — only fetch the restaurant catalog in the background!
+    if (skipInitialHydrateRef.current) {
+      skipInitialHydrateRef.current = false
+      if (restaurants.length === 0) {
+        setLoadingRestaurants(true)
+        api
+          .listRestaurants({ limit: 120 })
+          .then((r) => {
+            if (!cancelled) setRestaurants(r.items)
+          })
+          .catch(() => {
+            // non-fatal; Dashboard will retry when needed
+          })
+          .finally(() => {
+            if (!cancelled) setLoadingRestaurants(false)
+          })
+      }
+      return () => {
+        cancelled = true
+      }
+    }
+
     setLoadingRestaurants(true)
     setLoadingOrders(true)
     setOrdersError(null)
@@ -150,7 +211,33 @@ export function App() {
     }
   }, [token, handleLogout, notify])
 
-  const handleAuthenticated = (newToken: string) => {
+  const handleAuthenticated = (
+    newToken: string,
+    bootstrap?: { user: User; profile: UserProfile; isNewGuest?: boolean },
+  ) => {
+    if (bootstrap?.isNewGuest) {
+      skipInitialHydrateRef.current = true
+      setUser(bootstrap.user)
+      setProfile(bootstrap.profile)
+      setActiveCity(bootstrap.profile.city || 'Bengaluru')
+      setCart({
+        id: null,
+        user_id: bootstrap.user.id,
+        restaurant_id: null,
+        restaurant_name: null,
+        restaurant_is_open: null,
+        items: [],
+        item_count: 0,
+        subtotal: 0,
+        estimated_delivery_fee: 0,
+        estimated_tax: 0,
+        estimated_total: 0,
+        updated_at: null,
+      })
+      setOrders([])
+      setOrdersError(null)
+      setLoadingOrders(false)
+    }
     localStorage.setItem(TOKEN_STORAGE_KEY, newToken)
     setToken(newToken)
     setTab('dashboard')
@@ -387,6 +474,7 @@ export function App() {
               <RestaurantsPage
                 token={token}
                 defaultCity={activeCity}
+                preloadedRestaurants={restaurants}
                 initialCuisine={selectedCuisine}
                 initialQuery={selectedQuery}
                 initialRestaurant={selectedRestaurant}
@@ -400,77 +488,79 @@ export function App() {
               />
             )}
 
-            {tab === 'recommendations' && (
-              <RecommendationsPage
-                token={token}
-                city={activeCity}
-                onCartUpdated={setCart}
-                onNavigateRestaurants={() => setTab('restaurants')}
-                notify={notify}
-              />
-            )}
+            <Suspense fallback={<TabFallback />}>
+              {tab === 'recommendations' && (
+                <RecommendationsPage
+                  token={token}
+                  city={activeCity}
+                  onCartUpdated={setCart}
+                  onNavigateRestaurants={() => setTab('restaurants')}
+                  notify={notify}
+                />
+              )}
 
-            {tab === 'compare' && (
-              <ComparisonPage
-                token={token}
-                city={activeCity}
-                initialQuery={compareQuery}
-                onConsumeInitialQuery={() => setCompareQuery(null)}
-                onCartUpdated={setCart}
-                notify={notify}
-              />
-            )}
+              {tab === 'compare' && (
+                <ComparisonPage
+                  token={token}
+                  city={activeCity}
+                  initialQuery={compareQuery}
+                  onConsumeInitialQuery={() => setCompareQuery(null)}
+                  onCartUpdated={setCart}
+                  notify={notify}
+                />
+              )}
 
-            {tab === 'spending' && (
-              <SpendingDashboardPage
-                token={token}
-                onBrowseRestaurants={() => setTab('restaurants')}
-              />
-            )}
+              {tab === 'spending' && (
+                <SpendingDashboardPage
+                  token={token}
+                  onBrowseRestaurants={() => setTab('restaurants')}
+                />
+              )}
 
-            {tab === 'orders' && (
-              <OrdersPage
-                token={token}
-                orders={orders}
-                loadingOrders={loadingOrders}
-                ordersError={ordersError}
-                cart={cart}
-                restaurants={restaurants}
-                onRefreshOrders={refreshCartAndOrders}
-                onCartUpdated={setCart}
-                onOpenCartDrawer={() => setCartDrawerOpen(true)}
-                onBrowseRestaurants={() => setTab('restaurants')}
-                notify={notify}
-              />
-            )}
+              {tab === 'orders' && (
+                <OrdersPage
+                  token={token}
+                  orders={orders}
+                  loadingOrders={loadingOrders}
+                  ordersError={ordersError}
+                  cart={cart}
+                  restaurants={restaurants}
+                  onRefreshOrders={refreshCartAndOrders}
+                  onCartUpdated={setCart}
+                  onOpenCartDrawer={() => setCartDrawerOpen(true)}
+                  onBrowseRestaurants={() => setTab('restaurants')}
+                  notify={notify}
+                />
+              )}
 
-            {tab === 'chat' && (
-              <ChatPage
-                token={token}
-                profile={profile}
-                initialPrompt={pendingChatPrompt}
-                onConsumeInitialPrompt={() => setPendingChatPrompt(null)}
-                onSyncCommerceState={refreshCartAndOrders}
-                onCartUpdated={setCart}
-                onViewMenu={handleViewMenuById}
-                onCompare={handleCompareByQuery}
-                notify={notify}
-              />
-            )}
+              {tab === 'chat' && (
+                <ChatPage
+                  token={token}
+                  profile={profile}
+                  initialPrompt={pendingChatPrompt}
+                  onConsumeInitialPrompt={() => setPendingChatPrompt(null)}
+                  onSyncCommerceState={refreshCartAndOrders}
+                  onCartUpdated={setCart}
+                  onViewMenu={handleViewMenuById}
+                  onCompare={handleCompareByQuery}
+                  notify={notify}
+                />
+              )}
 
-            {tab === 'profile' && (
-              <ProfilePage
-                token={token}
-                user={user}
-                profile={profile}
-                onProfileUpdated={(updated) => {
-                  setProfile(updated)
-                  if (updated.city) setActiveCity(updated.city)
-                }}
-                onLogout={handleLogout}
-                notify={notify}
-              />
-            )}
+              {tab === 'profile' && (
+                <ProfilePage
+                  token={token}
+                  user={user}
+                  profile={profile}
+                  onProfileUpdated={(updated) => {
+                    setProfile(updated)
+                    if (updated.city) setActiveCity(updated.city)
+                  }}
+                  onLogout={handleLogout}
+                  notify={notify}
+                />
+              )}
+            </Suspense>
           </main>
         </div>
 

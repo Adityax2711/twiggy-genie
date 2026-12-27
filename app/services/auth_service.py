@@ -71,8 +71,6 @@ def signup_user(
         db.rollback()
         raise EmailAlreadyExistsError("A user with this email already exists.") from exc
 
-    db.refresh(user)
-    db.refresh(profile)
     access_token = create_access_token(user.id)
     return user, profile, access_token
 
@@ -137,7 +135,5 @@ def create_guest_profile_session(
             "An account with this email already exists. Please use a different email or leave Email blank."
         ) from exc
 
-    db.refresh(user)
-    db.refresh(profile)
     access_token = create_access_token(user.id)
     return user, profile, access_token
